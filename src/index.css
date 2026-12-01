@@ -1,0 +1,244 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg: #05060F;
+    --glass-bg: rgba(12, 16, 36, 0.55);
+    --glass-bg-strong: rgba(12, 16, 36, 0.78);
+    --glass-border: rgba(120, 200, 255, 0.18);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    --glass-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+
+    --cyan: #00E5FF;
+    --violet: #7C4DFF;
+    --magenta: #FF2BD6;
+    --coral: #FF5C7A;
+    --lime: #3DFFB5;
+    --amber: #FFB84D;
+
+    --text: #EAF2FF;
+    --muted: #8FA3C7;
+    --faint: #62779E;
+
+    /* Dynamic agent accent variables (default: FrontAgent cyan) */
+    --accent: #00E5FF;
+    --accent-rgb: 0, 229, 255;
+
+    --radius-card: 18px;
+    --radius-pill: 999px;
+
+    --font-hud: 'Orbitron', system-ui, sans-serif;
+    --font-sans: 'Space Grotesk', 'Noto Sans Tamil', 'Noto Sans Devanagari', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  [data-agent="front"] {
+    --accent: var(--cyan);
+    --accent-rgb: 0, 229, 255;
+  }
+
+  [data-agent="thinking"] {
+    --accent: var(--violet);
+    --accent-rgb: 124, 77, 255;
+  }
+
+  [data-agent="escalation"] {
+    --accent: var(--coral);
+    --accent-rgb: 255, 92, 122;
+  }
+
+  html,
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-sans);
+  }
+
+  .font-hud {
+    font-family: var(--font-hud);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Spatial Glass Panel */
+.holo-glass {
+  position: relative;
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+
+/* Very faint scanline overlay for HUD surfaces */
+.holo-scanlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(234, 242, 255, 0.025) 0px,
+    rgba(234, 242, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  opacity: 0.55;
+}
+
+.holo-focus:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--accent),
+    0 0 22px rgba(var(--accent-rgb), 0.45);
+}
+
+/* Perspective Neon Grid Floor */
+.holo-grid-stage {
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 52vh;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 36%,
+    rgba(0, 0, 0, 0.95) 85%,
+    rgba(0, 0, 0, 0.6) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 36%,
+    rgba(0, 0, 0, 0.95) 85%,
+    rgba(0, 0, 0, 0.6) 100%
+  );
+}
+
+.holo-grid-plane {
+  position: absolute;
+  left: -35%;
+  right: -35%;
+  top: -10%;
+  bottom: -45%;
+  transform-origin: 50% 0%;
+  transform: perspective(600px) rotateX(68deg);
+}
+
+.holo-grid-lines {
+  position: absolute;
+  inset: -120px 0 0 0;
+  background-image:
+    linear-gradient(to right, rgba(120, 200, 255, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 200, 255, 0.18) 1px, transparent 1px);
+  background-size: 60px 60px;
+  animation: holo-grid-scroll 5.5s linear infinite;
+  will-change: transform;
+}
+
+@keyframes holo-grid-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 60px, 0);
+  }
+}
+
+/* HUD Ring Rotations around 3D Voice Orb */
+@keyframes holo-spin-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes holo-spin-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes holo-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes holo-dash-flow {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-holo-cw-slow {
+  animation: holo-spin-cw 26s linear infinite;
+}
+
+.animate-holo-cw-fast {
+  animation: holo-spin-cw 7s linear infinite;
+}
+
+.animate-holo-ccw-mid {
+  animation: holo-spin-ccw 14s linear infinite;
+}
+
+.animate-holo-conic {
+  animation: holo-spin-cw 3.6s linear infinite;
+}
+
+.animate-holo-pulse-ring {
+  animation: holo-pulse-ring 1.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-holo-dash {
+  animation: holo-dash-flow 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
