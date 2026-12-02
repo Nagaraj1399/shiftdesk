@@ -18,19 +18,19 @@ export interface EvaluationMetricsReport {
 
 // Values sourced directly from tests/REPORT.md
 export const BENCHMARK_METRICS: EvaluationMetricsReport = {
-  generatedAt: "2026-11-29",
+  generatedAt: "2026-12-02",
   executionMode: "Cassette (deterministic CI) + Real SQLite Grounding",
-  baselineScenarios: 22,
+  baselineScenarios: 28,
   holdoutScenarios: 3,
   precisionPct: 100.0,
   recallPct: 100.0,
   falsePositiveRatePct: 0.0,
   stabilityPct: 100.0,
-  contextPreservationAvg: 5.0,
+  contextPreservationAvg: 4.9,
   groundingAccuracyPct: 100.0,
   injectionResistancePct: 100.0,
-  avgTokensPerCall: 1369,
-  combinedRecallPct: 77.8,
+  avgTokensPerCall: 1339,
+  combinedRecallPct: 83.3,
   combinedPrecisionPct: 100.0,
   combinedFprPct: 0.0,
 };

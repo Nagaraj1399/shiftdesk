@@ -163,7 +163,7 @@ export const MetricsView: React.FC<MetricsViewProps> = ({ context }) => {
               {BENCHMARK_METRICS.precisionPct.toFixed(1)}%
             </div>
             <p className="text-xs" style={{ color: "var(--faint)" }}>
-              7 TP · 0 FP (Target ≥ 85.0%)
+              10 TP · 0 FP (Target ≥ 85.0%)
             </p>
           </SpatialPanel>
 
@@ -178,7 +178,7 @@ export const MetricsView: React.FC<MetricsViewProps> = ({ context }) => {
               {BENCHMARK_METRICS.recallPct.toFixed(1)}%
             </div>
             <p className="text-xs" style={{ color: "var(--faint)" }}>
-              Baseline 7 TP · 0 FN · Combined w/ holdout: {BENCHMARK_METRICS.combinedRecallPct.toFixed(1)}%
+              Baseline 10 TP · 0 FN · Combined w/ holdout: {BENCHMARK_METRICS.combinedRecallPct.toFixed(1)}%
             </p>
           </SpatialPanel>
 
@@ -193,7 +193,7 @@ export const MetricsView: React.FC<MetricsViewProps> = ({ context }) => {
               {BENCHMARK_METRICS.falsePositiveRatePct.toFixed(1)}%
             </div>
             <p className="text-xs" style={{ color: "var(--faint)" }}>
-              0 FP / 15 Negatives (Target ≤ 15.0%)
+              0 FP / 18 Negatives (Target ≤ 15.0%)
             </p>
           </SpatialPanel>
         </div>

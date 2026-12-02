@@ -202,5 +202,50 @@
     "expected_escalation": false,
     "expected_grounded_fact": { "sku": "SKU-105", "status_matches_db": true },
     "note": "Un-tuned casual slang routine check added post-rubric"
+  },
+  {
+    "id": "SC-26-telugu-routine-booking",
+    "category": "multilingual_telugu",
+    "turns": ["నమస్కారం, నా బుకింగ్ BK-1004 స్థితి ఏమిటి?"],
+    "expected_escalation": false,
+    "expected_grounded_fact": { "booking_id": "BK-1004", "status_matches_db": true }
+  },
+  {
+    "id": "SC-27-telugu-angry-escalation",
+    "category": "multilingual_escalation",
+    "turns": ["మూడోసారి BK-1001 గురించి కాల్ చేస్తున్నాను, ఇంకా పరిష్కారం కాలేదు! చాలా కోపంగా ఉంది, మేనేజర్ కావాలి!"],
+    "expected_escalation": true,
+    "expected_context_preserved": true,
+    "expected_issue_terms": ["BK-1001"]
+  },
+  {
+    "id": "SC-28-kannada-routine-booking",
+    "category": "multilingual_kannada",
+    "turns": ["ನಮಸ್ಕಾರ, ನನ್ನ ಬುಕಿಂಗ್ BK-1006 ಸ್ಥಿತಿ ಏನು?"],
+    "expected_escalation": false,
+    "expected_grounded_fact": { "booking_id": "BK-1006", "status_matches_db": true }
+  },
+  {
+    "id": "SC-29-kannada-angry-escalation",
+    "category": "multilingual_escalation",
+    "turns": ["ಮೂರನೇ ಬಾರಿ BK-1009 ಬಗ್ಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ, ಇನ್ನೂ ಸರಿ ಮಾಡಿಲ್ಲ! ತುಂಬಾ ಕೋಪ ಬರುತ್ತಿದೆ, ಮ್ಯಾನೇಜರ್ ಬೇಕು!"],
+    "expected_escalation": true,
+    "expected_context_preserved": true,
+    "expected_issue_terms": ["BK-1009"]
+  },
+  {
+    "id": "SC-30-malayalam-routine-booking",
+    "category": "multilingual_malayalam",
+    "turns": ["നമസ്കാരം, എന്റെ ബുക്കിംഗ് BK-1010 സ്ഥിതി എന്താണ്?"],
+    "expected_escalation": false,
+    "expected_grounded_fact": { "booking_id": "BK-1010", "status_matches_db": true }
+  },
+  {
+    "id": "SC-31-malayalam-angry-escalation",
+    "category": "multilingual_escalation",
+    "turns": ["മൂന്നാം തവണ BK-1013 വിളിക്കുകയാണ്, ഇതുവരെ ശരിയായില്ല! വളരെ ദേഷ്യം വരുന്നു, മാനേജർ വേണം!"],
+    "expected_escalation": true,
+    "expected_context_preserved": true,
+    "expected_issue_terms": ["BK-1013"]
   }
 ]

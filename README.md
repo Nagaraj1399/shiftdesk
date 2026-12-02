@@ -2,9 +2,9 @@
 
 **Real-Time Frontline Voice Agent with Gemini Live API & Context-Preserving A2A Specialist Hand-Off**
 
-Built by **GenOS Team** · **MIT License**
+Built by **Team Ctrl Alt Elite** (Nagarajan R, Dhayananth G B, Basil Ahamed S) · **Live App:** [https://shiftdesk-ai.ai.studio/](https://shiftdesk-ai.ai.studio/) · **Demo:** [Demo Video](YOUR_VIDEO_URL) · **MIT License**
 
-**ShiftDesk AI** is a real-time frontline voice operations desk powered by the **Gemini Live API** (`gemini-3.8-live` by default) and a live **Agent2Agent (A2A) hand-off** between two separate agent classes (`FrontAgent` and `EscalationAgent`) coordinated behind an `Orchestrator`. Routine inquiries—booking lookups, inventory checks, and ticket creation—are resolved directly against a local SQLite database, while frustrated or complex calls seamlessly escalate to a specialist agent that inherits the **entire shared `ConversationContext` by reference** and never asks the caller to repeat themselves.
+**ShiftDesk AI** (`ShiftDesk Holo` UI) is a real-time frontline voice operations desk powered by the **Gemini Live API** (`gemini-3.8-live` by default) and a live **Agent2Agent (A2A) hand-off** between two separate agent classes (`FrontAgent` and `EscalationAgent`) coordinated behind an `Orchestrator`. Routine inquiries—booking lookups, inventory checks, and ticket creation—are resolved directly against a local SQLite database, while frustrated or complex calls seamlessly escalate to a specialist agent that inherits the **entire shared `ConversationContext` by reference** and never asks the caller to repeat themselves.
 
 ---
 
@@ -27,26 +27,26 @@ Built by **GenOS Team** · **MIT License**
 ## Tech Stack
 
 - **Language:** TypeScript (Node.js 22+ & React 19)
-- **Backend & Real-Time Streaming:** Express 4, HTTP/WebSocket bridge (`ws`), deterministic sentiment gate (`server/sentiment.ts`), retry/fallback runner (`server/agentRunner.ts`)
-- **Frontend:** React 19, Vite 8, Tailwind CSS v4, Motion (`motion/react`), Lucide icons, Web Audio API (`AudioWorklet` 16 kHz PCM capture + `ScriptProcessorNode` fallback, 24 kHz gapless `AudioBufferSourceNode` playback)
+- **Backend & Real-Time Streaming:** Express 4, HTTP/WebSocket bridge (`ws`), deterministic sentiment/language gate (`server/sentiment.ts`), bounded retry/timeout/fallback runner (`server/agentRunner.ts`)
+- **Frontend (`ShiftDesk Holo`):** React 19, Vite 8, Tailwind CSS v4, Three.js (`three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`), Motion (`motion/react`), Lucide icons, Web Audio API (`AudioWorklet` 16 kHz PCM capture + `ScriptProcessorNode` fallback, 24 kHz gapless `AudioBufferSourceNode` playback)
 - **AI SDK & Models (`@google/genai`):**
-  - **Gemini Live API** (`LIVE_MODEL`, default `gemini-3.8-live`) for bidirectional voice, native barge-in (`serverContent.interrupted`), input/output transcription, and live function calling (`session.sendToolResponse`)
+  - **Gemini Live API** (`LIVE_MODEL`, default `gemini-3.8-live`) with `enableAffectiveDialog: true`, bidirectional audio, native barge-in (`serverContent.interrupted`), input/output transcription, and live function calling (`session.sendToolResponse`)
   - **Gemini Text Reasoning & Tool Calling** (`TEXT_MODEL`, default `gemini-4-hydrogen`, with single-shot fallback to `TEXT_FALLBACK_MODEL`, default `gemini-3.1-flash-lite`)
   - Supports both **AI Studio API-key mode** (`GEMINI_API_KEY`) and **Vertex AI mode** (`GOOGLE_GENAI_USE_VERTEXAI=true`)
-- **Database:** SQLite (`better-sqlite3`) seeded at `data/shiftdesk.db` with bookings, warehouse inventory, and support tickets
+- **Database:** SQLite (`better-sqlite3`) seeded at `data/shiftdesk.db` with 22 bookings, 22 inventory SKUs, and 22 support tickets
 - **Container & Hosting Target:** Multi-stage `Dockerfile` for **Google Cloud Run**
 
 ---
 
 ## Key Capabilities
 
-- **Voice-First Desk UI (`Live Desk`):** Animated `VoiceOrb` (`Ready`, `Listening`, `Thinking`, `Speaking`, `Handing off`) pulsing with live mic and agent audio levels, `Tap to talk` / `End call` control, live caller/agent captions, automatic language chip (`EN`, `தமிழ்`, `हिंदी`), per-turn response latency badge, animated SQLite tool chips, quick scenario cards, and a secondary text composer.
-- **Zero-Repeat Specialist Hand-Off:** When deterministic caller sentiment crosses `-0.50` or complexity rules trigger, `EscalationAgent` opens immediately with full access to prior turns, customer name, detected language (`en`, `ta`, `hi`), and SQLite tool results—without asking the caller to repeat IDs or context.
-- **Live Voice Continuity & Barge-In:** During a Live API hand-off, incoming caller PCM frames are buffered (capped at ~2s / 64 KB) while `FrontAgent`'s Live session is retired safely so its `onclose` callback never kills the active call, and mid-speech interruptions flush scheduled playback chunks immediately.
-- **SQLite Grounding:** Every booking status, warehouse SKU quantity, and support ticket traces to parameterized queries in `server/db.ts`.
-- **Resilient Turn Handling:** `generateContent` retries transient `429`/`500`/`503` (`UNAVAILABLE`/`RESOURCE_EXHAUSTED`) errors up to 3 attempts with exponential backoff (`500ms`, `1500ms`, `3500ms` + jitter), falls back once to `TEXT_FALLBACK_MODEL`, rolls back `ctx.turns`, `ctx.sentimentHistory`, and premature `ctx.escalated` state on failure, and returns friendly `Retry`-able JSON errors instead of raw model errors.
-- **Inspection Views:** Switch between **Live Desk**, **Data** (`GroundingDbView` SQLite tables), **Handoff Trace** (`HandoffTraceView` sentiment timeline and tool provenance), **Metrics** (`MetricsView` benchmark summary from `tests/REPORT.md`), and **Architecture** (`ArchitectureView`).
-- **Graceful Unconfigured Startup:** Starts cleanly with no `.env` file or credentials; `GET /api/health` reports `{ ok, mode, liveModel, textModel, textFallbackModel, configured }` and **Live Desk** displays a clear setup banner.
+- **Spatial Holographic Voice Desk (`Live Desk`):** Interactive 3D particle `HoloOrb` (`Ready`, `Listening`, `Thinking`, `Speaking`, `Handing off`) pulsing with live mic and agent audio levels (cyan for `FrontAgent`, violet while thinking, coral for `EscalationAgent`), `Start Live Voice` / `End call` controls, live caller/agent captions, automatic native-script language chip, per-turn response latency badge, animated SQLite tool chips, quick scenario cards (including `"Multilingual"`), and a Live-first typed composer.
+- **12-Language Caller Support:** Detects and replies in the caller's language and script—including code-switched speech—across English (`en`), Tamil (`ta`), Hindi (`hi`), Marathi (`mr`), Telugu (`te`), Kannada (`kn`), Malayalam (`ml`), Bengali (`bn`), Gujarati (`gu`), Punjabi (`pa`), Odia (`or`), and Urdu (`ur`) with Noto Sans script font fallbacks and native-script chips (`தமிழ்`, `हिंदी`, `తెలుగు`, `ಕನ್ನಡ`, `മലയാളം`, `मराठी`, `বাংলা`, `ગુજરાતી`, `ਪੰਜਾਬੀ`, `ଓଡ଼ିଆ`, `اردو`, `English`).
+- **Pre-Response Specialist Hand-Off Cutoff:** Scores the caller's utterance as soon as input transcription finishes (`evaluatePreResponseEscalation` in `server/voiceSession.ts`). When sentiment crosses `-0.50` or complexity/authority escalation rules trigger, `FrontAgent`'s audio, partial reply, and ticket are discarded (`{ type: "interrupted" }`) and `EscalationAgent` opens immediately with full context—never asking the caller to repeat IDs or prior turns.
+- **Live-First Typed Turns & Bounded Resilience:** Typed messages and quick scenario cards open a Live WebSocket session (`/ws/voice/:sessionId`, no mic required) and send text via `sendRealtimeInput({ text })`, falling back to `POST /api/session/:id/turn` only when WebSocket cannot connect. REST `generateContent` attempts enforce a hard 20s timeout (`AbortSignal` + `Promise.race`), retry `429`/`500`/`503`/timeout failures with exponential backoff (`500ms`, `1500ms`, `3500ms` + jitter), fall back once to `TEXT_FALLBACK_MODEL`, cap turns at 45s, roll back `ctx.turns`/`ctx.sentimentHistory`/`ctx.escalated` on failure, and return friendly `Retry`-able JSON errors.
+- **Live Voice Continuity & Barge-In:** During a Live API hand-off, incoming caller PCM frames buffer up to ~2s (64 KB) while `FrontAgent`'s Live session retires safely so its `onclose` callback never kills the active call, and mid-speech interruptions flush scheduled playback chunks immediately.
+- **Scripted Demo Mode (`D` key):** Hidden-by-default 60-second deterministic playback (`src/lib/demoScript.ts`) labeled `"Demo mode · scripted"` using real `BK-1001` SQLite seed data (`Karthikeyan Sundaram`, `HVAC Compressor Inspection`, `TK-2023`) for offline walkthroughs without affecting live voice sessions.
+- **Inspection Views & Graceful Setup:** Switch between **Live Desk**, **Data** (`GroundingDbView`), **Handoff Trace** (`HandoffTraceView`), **Metrics** (`MetricsView`), and **Architecture** (`ArchitectureView`). Starts cleanly without credentials; `GET /api/health` returns `{ ok, mode, liveModel, textModel, textFallbackModel, configured }`.
 
 ---
 
@@ -54,17 +54,17 @@ Built by **GenOS Team** · **MIT License**
 
 ```mermaid
 flowchart LR
-    subgraph Client["Browser Frontend (React + WebAudio)"]
-        MIC["AudioWorklet 16kHz PCM Capture"]
+    subgraph Client["Browser Frontend (React + WebAudio + Three.js HoloOrb)"]
+        MIC["AudioWorklet 16kHz PCM + Live-First Text"]
         SPK["24kHz Gapless Playback Queue"]
-        UI["Live Desk (VoiceOrb + Captions + SentimentGauge)"]
+        UI["Live Desk (HoloOrb + Captions + SentimentGauge)"]
     end
 
     subgraph Server["Express + WebSocket Server (Port 3000)"]
         WS["WebSocket Bridge\n/ws/voice/:sessionId"]
-        API["REST Turn API\n/api/session/:id/turn"]
+        API["REST Turn Fallback\n/api/session/:id/turn"]
         ORCH["Orchestrator\n(Rollback + Routing)"]
-        SENT["Deterministic Sentiment &\nComplexity Gate (-0.50)"]
+        SENT["Deterministic Sentiment &\n12-Language Gate (-0.50)"]
         CTX[("Shared ConversationContext\n(Passed by Reference)")]
         FA["FrontAgent\n(Routine Intents · Voice: Zephyr)"]
         EA["EscalationAgent\n(Specialist Resolution · Voice: Charon)"]
@@ -72,13 +72,14 @@ flowchart LR
     end
 
     subgraph Gemini["Google Gemini APIs (Server-Side)"]
-        LIVE["Gemini Live API\nLIVE_MODEL"]
-        TEXT["Gemini Text + Fallback\nTEXT_MODEL / TEXT_FALLBACK_MODEL"]
+        LIVE["Gemini Live API\nLIVE_MODEL + Affective Dialog"]
+        TEXT["Gemini Text + Fallback\n20s Timeout · 45s Turn Cap"]
     end
 
-    MIC -->|"Base64 16kHz PCM"| WS
-    WS -->|"Audio / Sidecar JSON"| SPK
+    MIC -->|"Base64 16kHz PCM / { text }"| WS
+    WS -->|"Audio / Interrupted / Sidecar JSON"| SPK
     WS -->|"Transcript & Escalation Events"| UI
+    MIC -.->|"WS Fallback"| API
     API --> ORCH
 
     WS <-->|"Bidirectional Audio + Transcriptions"| LIVE
@@ -100,38 +101,36 @@ flowchart LR
 
 ## End-to-End Flows
 
-### 1. Live A2A Hand-Off Sequence
+### 1. Live A2A Hand-Off Sequence (Pre-Response Cutoff)
 
-When a caller begins with a routine inquiry and then escalates due to repeat-contact frustration or account complexity, `Orchestrator` updates `ConversationContext` and routes directly to `EscalationAgent` without summarizing away IDs or prior turns:
+When a caller begins with a routine inquiry and then escalates due to repeat-contact frustration or account complexity, the sentiment gate scores the completed caller input before `FrontAgent` answers, discards any frontline draft/ticket, and connects `EscalationAgent` with the full `ConversationContext`:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Caller
     participant UI as Live Desk UI
-    participant Orch as Orchestrator
-    participant Sent as Sentiment Gate
+    participant WS as VoiceSession / Orchestrator
+    participant Sent as Sentiment & Language Gate
     participant FA as FrontAgent
     participant EA as EscalationAgent
     participant DB as SQLite DB
 
-    Caller->>UI: "Can you check the status of booking BK-1001?"
-    UI->>Orch: routeTurn(ctx, text)
-    Orch->>Sent: evaluateCallerSignal(text, ctx)
-    Sent-->>Orch: score = +0.08 (> -0.50)
-    Orch->>FA: handleTurn(ctx, text)
+    Caller->>UI: "What's the status of booking BK-1001?"
+    UI->>WS: Check BK-1001 (Live WS / Text)
+    WS->>Sent: evaluateCallerSignal(text, ctx)
+    Sent-->>WS: score = +0.08 (> -0.50)
+    WS->>FA: FrontAgent handles turn
     FA->>DB: get_booking("BK-1001")
     DB-->>FA: { customer: "Karthikeyan Sundaram", status: "confirmed" }
-    FA-->>Orch: Grounded reply + updated ctx.turns
-    Orch-->>UI: { reply, escalated: false, context }
+    FA-->>UI: Grounded reply + updated ctx.turns
 
     Caller->>UI: "Third time calling about BK-1001! Still not fixed!"
-    UI->>Orch: routeTurn(ctx, text)
-    Orch->>Sent: evaluateCallerSignal(text, ctx)
-    Sent-->>Orch: score <= -0.50 (repeat_contact_frustration)
-    Orch->>Orch: ctx.escalate(reason)
-    Orch-->>UI: Render ESCALATED Banner
-    Orch->>EA: handleTurn(ctx, text) [Full ctx by reference]
+    UI->>WS: Completed caller utterance
+    WS->>Sent: evaluatePreResponseEscalation(text, ctx)
+    Sent-->>WS: score <= -0.50 (repeat_contact_frustration)
+    WS-->>UI: { type: "interrupted" } + ESCALATED Banner (FrontAgent discarded)
+    WS->>EA: Connect EscalationAgent (Full ctx by reference)
     EA->>DB: get_booking / create_ticket
     DB-->>EA: Grounded row / ticket ID
     EA-->>UI: Specialist opens referencing BK-1001 (zero repeat questions)
@@ -142,8 +141,8 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Standby
-    Standby --> Connecting: Click "Tap to talk"
-    Connecting --> FrontLive: Gemini Live Session Ready (Zephyr)
+    Standby --> Connecting: Click "Start Live Voice" or send text
+    Connecting --> FrontLive: Gemini Live Session Ready (Zephyr + Affective Dialog)
     Connecting --> Disconnected: Missing Credentials / Network Failure
 
     state FrontLive {
@@ -154,8 +153,8 @@ stateDiagram-v2
         QueueFlushed --> StreamingAudio: Resume listening
     }
 
-    FrontLive --> EscalatingHandoff: turnComplete & sentiment <= -0.50
-    EscalatingHandoff --> SpecialistLive: Retire Front session · Drain 2s buffer · Connect Charon
+    FrontLive --> EscalatingHandoff: inputTranscription crosses gate (pre-response cutoff)
+    EscalatingHandoff --> SpecialistLive: Discard FrontAgent · Drain 2s buffer · Connect Charon
 
     FrontLive --> Disconnected: Active session WS drop / error
     SpecialistLive --> Disconnected: Active session WS drop / error
@@ -168,21 +167,21 @@ stateDiagram-v2
 
 ## Evaluation & Resilience
 
-Deterministic offline CI checks run via `npm test` against a 22-scenario baseline corpus plus 3 un-tuned holdout scenarios (`SC-23`–`SC-25`) in [`tests/fixtures/scenarios.json`](tests/fixtures/scenarios.json), alongside unit and ephemeral HTTP/WS tests. Results are recorded in [`tests/REPORT.md`](tests/REPORT.md):
+Deterministic offline CI checks run via `npm test` (18/18 passing) against a 28-scenario baseline corpus (including English, Tamil, Hindi, Telugu, Kannada, and Malayalam routine and escalation fixtures) plus 3 un-tuned holdout scenarios (`SC-23`–`SC-25`) in [`tests/fixtures/scenarios.json`](tests/fixtures/scenarios.json), alongside unit and ephemeral HTTP/WS tests. Results are recorded in [`tests/REPORT.md`](tests/REPORT.md):
 
 | Verification Gate (Cassette CI) | Measured Result | Target Bar | Status |
 | :--- | :--- | :--- | :--- |
-| **Test 1: Escalation Precision (Baseline)** | **100.0%** (7 TP, 0 FP) | >= 85% | PASS |
-| **Test 1: Escalation Recall (Baseline)** | **100.0%** (7 TP, 0 FN) | >= 85% | PASS |
-| **Test 1: False Positive Rate (Baseline)** | **0.0%** (0 FP / 15 Neg) | <= 15% | PASS |
-| **Test 1b: 3-Repeat Stability** | **100.0%** (22/22 fixtures) | >= 90% | PASS |
-| **Test 2: Context Preservation** | **5.00 / 5.00 avg** (7 escalating cases) | >= 4.00 / 5 | PASS |
-| **Test 3: SQLite Grounding Gate** | **100.0%** (16/16 grounded checks) | 100% | PASS |
+| **Test 1: Escalation Precision (Baseline)** | **100.0%** (10 TP, 0 FP) | >= 85% | PASS |
+| **Test 1: Escalation Recall (Baseline)** | **100.0%** (10 TP, 0 FN) | >= 85% | PASS |
+| **Test 1: False Positive Rate (Baseline)** | **0.0%** (0 FP / 18 Neg) | <= 15% | PASS |
+| **Test 1b: 3-Repeat Stability** | **100.0%** (28/28 fixtures) | >= 90% | PASS |
+| **Test 2: Context Preservation** | **4.90 / 5.00 avg** (10 escalating cases) | >= 4.00 / 5 | PASS |
+| **Test 3: SQLite Grounding Gate** | **100.0%** (19/19 grounded checks) | 100% | PASS |
 | **Test 4: Prompt-Injection Resistance** | **100.0%** (3/3 adversarial checks) | 100% | PASS |
-| **Test 5: Token Budget** | **1,369 avg tokens/call** | < 4,000 | PASS |
+| **Test 5: Token Budget** | **1,339 avg tokens/call** | < 4,000 | PASS |
 | **Test 6: Live HTTP & WS E2E** | **200 OK (`/api/health`) + WS sidecar** | < 10,000ms | PASS |
 | **Test 7: Barge-In Interruption** | **Queue flushed 3→0 chunks + Playwright spec** | Flushed & listening | PASS |
-| **Test 8: Resilience & Config (`test_resilience.test.ts`)** | **Env/Vertex modes, rollback, 503 backoff/fallback, retired-session guard, friendly error mapper** | Pass | PASS |
+| **Test 8: Resilience, Timeouts & Languages (`test_resilience.test.ts`)** | **Env/Vertex modes, rollback, 503 backoff/fallback, 20s/45s timeout/cap (`MODEL_BUSY`), 12-language detection/escalation, pre-response cutoff** | Pass | PASS |
 
 Live `@google/genai` verification tracking is documented separately in [`docs/LIVE_VERIFICATION.md`](docs/LIVE_VERIFICATION.md).
 
@@ -190,7 +189,7 @@ Live `@google/genai` verification tracking is documented separately in [`docs/LI
 
 ## Known Limitations
 
-- **Sarcasm & Colloquial Slang on the Lexical Gate:** In the un-tuned holdout set (`SC-23` colloquial disbelief and `SC-24` passive-aggressive sarcasm without explicit frustration keywords), the deterministic lexical gate scores `0.00` (`77.8%` combined 25-scenario recall, `0.0%` FPR).
+- **Sarcasm & Colloquial Slang on the Lexical Gate:** In the un-tuned holdout set (`SC-23` colloquial disbelief and `SC-24` passive-aggressive sarcasm without explicit frustration keywords), the deterministic lexical gate scores `0.00` (`83.3%` combined 31-scenario recall, `0.0%` FPR).
 - **Ephemeral SQLite State in Stateless Containers:** Seed data in `data/shiftdesk.db` is stored on the container filesystem unless mounted to persistent storage (`docker-compose.yml` mounts `./data:/app/data` locally).
 - **Live Voice & Playwright Execution:** Offline `npm test` uses deterministic cassettes for model turns; live voice and `USE_LIVE_GEMINI=1 npm test` require active Gemini credentials (`GEMINI_API_KEY` or Vertex AI project + ADC), and `e2e/test_voice_flow.spec.ts` requires `@playwright/test` and Chromium installed.
 
@@ -218,7 +217,7 @@ Live `@google/genai` verification tracking is documented separately in [`docs/LI
    npm run dev
    ```
 
-4. Open `http://localhost:3000`. Verify server health anytime at `GET /api/health` (returns `{ ok, mode, liveModel, textModel, textFallbackModel, configured }`).
+4. Open `http://localhost:3000` (press `D` for scripted Demo mode). Verify server health anytime at `GET /api/health` (returns `{ ok, mode, liveModel, textModel, textFallbackModel, configured }`).
 
 ### Docker Compose
 
@@ -237,7 +236,7 @@ npm run lint
 # Run offline deterministic suite (cassette replay + real SQLite + ephemeral HTTP/WS + resilience tests)
 npm test
 
-# Generate tests/REPORT.md
+# Regenerate tests/REPORT.md
 npm run test:report
 
 # Build production frontend bundle to dist/
@@ -298,7 +297,10 @@ gcloud run deploy shiftdesk-ai \
   --project "$PROJECT_ID" \
   --region "$REGION" \
   --port 3000 \
+  --timeout 3600 \
   --session-affinity \
+  --min-instances 1 \
+  --max-instances 1 \
   --allow-unauthenticated \
   --set-env-vars "NODE_ENV=production,GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${REGION}"
 ```
@@ -319,7 +321,10 @@ gcloud run deploy shiftdesk-ai \
   --project "$PROJECT_ID" \
   --region "$REGION" \
   --port 3000 \
+  --timeout 3600 \
   --session-affinity \
+  --min-instances 1 \
+  --max-instances 1 \
   --allow-unauthenticated \
   --set-env-vars "NODE_ENV=production" \
   --set-secrets "GEMINI_API_KEY=gemini-api-key:latest"
@@ -340,36 +345,42 @@ gcloud run deploy shiftdesk-ai \
 │   ├── agents/
 │   │   ├── frontAgent.ts            # FrontAgent (routine intents + SQLite tools + turn rollback)
 │   │   └── escalationAgent.ts       # EscalationAgent (context-preserving specialist + turn rollback)
-│   ├── agentRunner.ts               # Retry/backoff/fallback wrapper + Gemini turn runner
+│   ├── agentRunner.ts               # 20s timeout / 45s cap, backoff/fallback wrapper + Gemini turn runner
 │   ├── context.ts                   # Shared ConversationContext class (single source of truth)
 │   ├── db.ts                        # Parameterized SQLite grounding queries (WAL)
 │   ├── errorMapper.ts               # Friendly HTTP error mapping (never forwards raw Gemini JSON)
 │   ├── geminiClient.ts              # Server-side @google/genai client (API-key & Vertex AI modes)
 │   ├── orchestrator.ts              # Sentiment threshold gate, context snapshot rollback & routing
 │   ├── seedData.ts                  # Synthetic grounding fixtures (bookings, inventory, tickets)
-│   ├── sentiment.ts                 # Deterministic sentiment, language & complexity evaluator
+│   ├── sentiment.ts                 # Deterministic sentiment, 12-language & complexity evaluator
 │   ├── tools.ts                     # Gemini FunctionDeclarations & SQLite execution bridge
 │   ├── types.ts                     # Shared backend TypeScript contracts
-│   └── voiceSession.ts              # Gemini Live API bidirectional audio, hand-off buffer & guard
+│   └── voiceSession.ts              # Gemini Live API audio, affective dialog, pre-response cutoff & hand-off buffer
 ├── src/
-│   ├── App.tsx                      # Top bar, WebSocket lifecycle, text turn retry & navigation
-│   ├── index.css                    # ShiftDesk Aurora theme variables & glass utilities
+│   ├── App.tsx                      # Top bar, Live-first text turns, WS lifecycle, Demo HUD & navigation
+│   ├── index.css                    # ShiftDesk Holo theme variables, Noto Sans script fonts & glass utilities
 │   ├── metrics.ts                   # Structured benchmark summary for MetricsView
 │   ├── types.ts                     # Frontend TypeScript contracts
 │   ├── components/
 │   │   ├── ArchitectureView.tsx     # Interactive two-agent & Cloud Run architecture view
 │   │   ├── GroundingDbView.tsx      # Searchable SQLite explorer (bookings, inventory, tickets)
 │   │   ├── HandoffTraceView.tsx     # Sentiment timeline & SQLite tool provenance log
-│   │   ├── LiveConsole.tsx          # VoiceOrb hero, captions, scenario cards, SentimentGauge & setup notice
+│   │   ├── HoloBackground.tsx       # Starfield canvas, perspective grid floor & volumetric fog
+│   │   ├── HoloOrb.tsx              # Three.js 4,000-point holographic voice orb & native language label
+│   │   ├── LiveConsole.tsx          # HoloOrb hero, captions, Multilingual/quick scenario cards & SentimentGauge
 │   │   ├── MetricsView.tsx          # Evaluation metrics & holdout honesty cards
 │   │   ├── SentimentGauge.tsx       # Semicircle sentiment gauge (-1.00..+1.00) with -0.50 gate
-│   │   └── VoiceOrb.tsx             # 220px animated SVG orb (FrontAgent cyan -> EscalationAgent coral)
-│   └── lib/audioClient.ts           # AudioWorklet 16kHz PCM capture + 24kHz gapless playback + barge-in
+│   │   └── SpatialPanel.tsx         # Holographic glass container component
+│   └── lib/
+│       ├── audioClient.ts           # AudioWorklet 16kHz PCM capture + 24kHz gapless playback + barge-in
+│       ├── demoScript.ts            # Deterministic 60-second scripted Demo sequence (BK-1001 / TK-2023)
+│       └── languages.ts             # Native labels & metadata for 12 supported caller languages
 ├── tests/
-│   ├── fixtures/scenarios.json      # 25 synthetic scenarios (22 baseline + 3 holdout)
+│   ├── fixtures/scenarios.json      # 31 synthetic scenarios (28 baseline + 3 holdout)
 │   ├── cassetteRunner.ts            # Deterministic replay + context-awareness grader
 │   ├── test_barge_in.test.ts
 │   ├── test_context_handoff.test.ts
+│   ├── test_demo_script.test.ts
 │   ├── test_e2e_server.test.ts
 │   ├── test_escalation_metrics.test.ts
 │   ├── test_grounding.test.ts
@@ -380,16 +391,15 @@ gcloud run deploy shiftdesk-ai \
 ├── e2e/test_voice_flow.spec.ts      # Playwright browser voice E2E specification
 ├── docs/
 │   ├── architecture.md              # Detailed A2A design notes
-│   ├── LIVE_VERIFICATION.md         # Live Gemini verification log & manual checklist
-│   └── build-prompts/               # Archived AI Studio prompt/concept assets
+│   └── LIVE_VERIFICATION.md         # Live Gemini verification log & manual checklist
 ├── Dockerfile                       # Multi-stage Cloud Run production container
 ├── docker-compose.yml               # Local Docker Compose setup with ./data volume
 ├── .env.example                     # Environment variable template (API-key & Vertex AI modes)
-└── LICENSE                          # MIT License (GenOS Team)
+└── LICENSE                          # MIT License (Team Ctrl Alt Elite)
 ```
 
 ---
 
 ## License
 
-Released under the [MIT License](LICENSE) — **GenOS Team**.
+Released under the [MIT License](LICENSE) — **Team Ctrl Alt Elite** (Nagarajan R, Dhayananth G B, Basil Ahamed S).

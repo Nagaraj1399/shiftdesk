@@ -111,8 +111,18 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const audioRef = useRef<VoiceAudioEngine | null>(null);
   const intentionalCloseRef = useRef(false);
+  const voiceModeRef = useRef<"idle" | "voice" | "text">("idle");
   const agentPulseTimerRef = useRef<number | null>(null);
   const handoffTimerRef = useRef<number | null>(null);
+  const turnTimerRef = useRef<number | null>(null);
+  const pendingTurnTextRef = useRef<string | null>(null);
+
+  const clearTurnTimer = useCallback(() => {
+    if (turnTimerRef.current !== null) {
+      window.clearTimeout(turnTimerRef.current);
+      turnTimerRef.current = null;
+    }
+  }, []);
 
   const triggerHandoffMoment = useCallback(() => {
     setDidEscalateThisTurn(true);
@@ -174,6 +184,9 @@ export default function App() {
 
   const stopVoice = useCallback(() => {
     intentionalCloseRef.current = true;
+    voiceModeRef.current = "idle";
+    clearTurnTimer();
+    pendingTurnTextRef.current = null;
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -187,15 +200,17 @@ export default function App() {
       agentPulseTimerRef.current = null;
     }
     setVoiceStatus("idle");
+    setSendingTurn(false);
     setMicLevel(0);
     setAgentAudioLevel(0);
     setInterimCaller("");
     setInterimAgent("");
-  }, []);
+  }, [clearTurnTimer]);
 
   useEffect(() => {
     return () => {
       intentionalCloseRef.current = true;
+      clearTurnTimer();
       wsRef.current?.close();
       audioRef.current?.stop();
       if (agentPulseTimerRef.current !== null) {
@@ -205,182 +220,292 @@ export default function App() {
         window.clearTimeout(handoffTimerRef.current);
       }
     };
-  }, []);
+  }, [clearTurnTimer]);
 
-  const startVoice = useCallback(async () => {
-    stopVoice();
-    intentionalCloseRef.current = false;
-    setVoiceStatus("connecting");
-    setVoiceError(null);
-    setMicPermissionDenied(false);
-
-    const engine = new VoiceAudioEngine();
-    audioRef.current = engine;
-
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws/voice/${encodeURIComponent(sessionId)}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = async () => {
-      try {
-        await engine.startCapture(
-          (base64Audio) => {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ audio: base64Audio }));
-            }
-          },
-          (level) => {
-            setMicLevel(level);
-          }
-        );
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Microphone access denied or unavailable in this browser.";
-        const isDenied =
-          (err instanceof DOMException &&
-            (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) ||
-          /permission|denied|notallowed/i.test(msg);
-        intentionalCloseRef.current = true;
-        ws.close();
-        engine.stop();
-        audioRef.current = null;
-        if (isDenied) {
-          setMicPermissionDenied(true);
-          setVoiceStatus("idle");
-        } else {
-          setVoiceStatus("error");
-          setVoiceError(msg);
-        }
+  const openLiveSocket = useCallback(
+    (captureMic: boolean): Promise<boolean> => {
+      stopVoice();
+      intentionalCloseRef.current = false;
+      voiceModeRef.current = captureMic ? "voice" : "text";
+      if (captureMic) {
+        setVoiceStatus("connecting");
+        setVoiceError(null);
+        setMicPermissionDenied(false);
       }
-    };
 
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data) as {
-          type?: string;
-          audio?: string;
-          text?: string;
-          error?: string;
-          message?: string;
-          didEscalateThisTurn?: boolean;
-          context?: ConversationContextSnapshot;
+      const engine = new VoiceAudioEngine();
+      audioRef.current = engine;
+
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = `${protocol}//${window.location.host}/ws/voice/${encodeURIComponent(sessionId)}`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const settle = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(connectTimer);
+          resolve(ok);
         };
 
-        if (msg.type === "ready") {
-          setVoiceStatus("connected");
-          if (msg.context) setContext(msg.context);
-          return;
-        }
-
-        if (msg.type === "audio" && msg.audio) {
-          engine.enqueueOutputChunk(msg.audio);
-          setAgentAudioLevel(Math.max(0.2, computePcm16Rms(msg.audio)));
-          if (agentPulseTimerRef.current !== null) {
-            window.clearTimeout(agentPulseTimerRef.current);
-          }
-          agentPulseTimerRef.current = window.setTimeout(() => {
-            setAgentAudioLevel(0);
-          }, 260);
-
-          (window as unknown as Record<string, unknown>).__shiftdeskAudioDebug = {
-            activeSources: engine.getActiveSourceCount(),
-            bargeInCount: engine.getBargeInCount(),
-          };
-          return;
-        }
-
-        if (msg.type === "interrupted") {
-          engine.clearOutputQueue();
-          setAgentAudioLevel(0);
-          (window as unknown as Record<string, unknown>).__shiftdeskAudioDebug = {
-            activeSources: engine.getActiveSourceCount(),
-            bargeInCount: engine.getBargeInCount(),
-          };
-          setInterimAgent("");
-          return;
-        }
-
-        if (msg.type === "interim_caller") {
-          setInterimCaller(msg.text ?? "");
-          return;
-        }
-
-        if (msg.type === "interim_agent") {
-          setInterimAgent(msg.text ?? "");
-          return;
-        }
-
-        if (msg.type === "tool_activity" && msg.context) {
-          setContext(msg.context);
-          void fetchGrounding();
-          return;
-        }
-
-        if (msg.type === "sidecar") {
-          if (msg.didEscalateThisTurn) {
-            triggerHandoffMoment();
-          }
-          if (msg.context) {
-            setContext(msg.context);
-          }
-          setInterimCaller("");
-          setInterimAgent("");
-          void fetchGrounding();
-
-          if (msg.error === "disconnected") {
+        const connectTimer = window.setTimeout(() => {
+          if (!settled && !captureMic) {
             intentionalCloseRef.current = true;
+            ws.close();
+            engine.stop();
+            if (audioRef.current === engine) audioRef.current = null;
+            if (wsRef.current === ws) wsRef.current = null;
+            voiceModeRef.current = "idle";
+            settle(false);
+          }
+        }, 6000);
+
+        ws.onopen = async () => {
+          if (!captureMic) return;
+          try {
+            await engine.startCapture(
+              (base64Audio) => {
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ audio: base64Audio }));
+                }
+              },
+              (level) => {
+                setMicLevel(level);
+              }
+            );
+          } catch (err) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : "Microphone access denied or unavailable in this browser.";
+            const isDenied =
+              (err instanceof DOMException &&
+                (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) ||
+              /permission|denied|notallowed/i.test(msg);
+            intentionalCloseRef.current = true;
+            ws.close();
             engine.stop();
             audioRef.current = null;
-            setVoiceStatus("error");
-            setVoiceError(msg.message ?? "Live voice session disconnected.");
+            voiceModeRef.current = "idle";
+            if (isDenied) {
+              setMicPermissionDenied(true);
+              setVoiceStatus("idle");
+            } else {
+              setVoiceStatus("error");
+              setVoiceError(msg);
+            }
+            settle(false);
           }
-        }
-      } catch {
-        // Ignore malformed server frame
-      }
-    };
+        };
 
-    ws.onerror = () => {
-      if (!intentionalCloseRef.current) {
-        engine.stop();
-        audioRef.current = null;
-        setVoiceStatus("error");
-        setVoiceError("WebSocket connection error during live voice session.");
-      }
-    };
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data) as {
+              type?: string;
+              audio?: string;
+              text?: string;
+              detectedLanguage?: string;
+              error?: string;
+              message?: string;
+              didEscalateThisTurn?: boolean;
+              context?: ConversationContextSnapshot;
+            };
 
-    ws.onclose = () => {
-      if (!intentionalCloseRef.current) {
-        engine.stop();
-        audioRef.current = null;
-        setVoiceStatus("error");
-        setVoiceError((prev) => prev ?? "Voice WebSocket connection closed unexpectedly.");
-      }
-      wsRef.current = null;
-    };
-  }, [sessionId, stopVoice, fetchGrounding, triggerHandoffMoment]);
+            if (msg.type === "ready") {
+              setVoiceStatus("connected");
+              if (msg.context) setContext(msg.context);
+              settle(true);
+              return;
+            }
 
-  const handleSendTextTurn = useCallback(
+            if (msg.type === "audio" && msg.audio) {
+              engine.enqueueOutputChunk(msg.audio);
+              setAgentAudioLevel(Math.max(0.2, computePcm16Rms(msg.audio)));
+              if (agentPulseTimerRef.current !== null) {
+                window.clearTimeout(agentPulseTimerRef.current);
+              }
+              agentPulseTimerRef.current = window.setTimeout(() => {
+                setAgentAudioLevel(0);
+              }, 260);
+
+              (window as unknown as Record<string, unknown>).__shiftdeskAudioDebug = {
+                activeSources: engine.getActiveSourceCount(),
+                bargeInCount: engine.getBargeInCount(),
+              };
+              return;
+            }
+
+            if (msg.type === "interrupted") {
+              engine.clearOutputQueue();
+              setAgentAudioLevel(0);
+              (window as unknown as Record<string, unknown>).__shiftdeskAudioDebug = {
+                activeSources: engine.getActiveSourceCount(),
+                bargeInCount: engine.getBargeInCount(),
+              };
+              setInterimAgent("");
+              return;
+            }
+
+            if (msg.type === "interim_caller") {
+              setInterimCaller(msg.text ?? "");
+              if (msg.detectedLanguage) {
+                setContext((prev) =>
+                  prev.detectedLanguage === msg.detectedLanguage
+                    ? prev
+                    : { ...prev, detectedLanguage: msg.detectedLanguage! }
+                );
+              }
+              return;
+            }
+
+            if (msg.type === "interim_agent") {
+              setInterimAgent(msg.text ?? "");
+              return;
+            }
+
+            if (msg.type === "tool_activity" && msg.context) {
+              setContext(msg.context);
+              void fetchGrounding();
+              return;
+            }
+
+            if (msg.type === "sidecar") {
+              if (msg.error === "disconnected") {
+                if (!settled && !captureMic) {
+                  // WebSocket could not complete Gemini Live setup; let caller fall back to REST /turn
+                  intentionalCloseRef.current = true;
+                  engine.stop();
+                  if (audioRef.current === engine) audioRef.current = null;
+                  if (wsRef.current === ws) wsRef.current = null;
+                  voiceModeRef.current = "idle";
+                  ws.close();
+                  settle(false);
+                  return;
+                }
+
+                intentionalCloseRef.current = true;
+                clearTurnTimer();
+                setSendingTurn(false);
+                engine.stop();
+                if (audioRef.current === engine) audioRef.current = null;
+                if (voiceModeRef.current === "text") {
+                  voiceModeRef.current = "idle";
+                  setVoiceStatus("idle");
+                  setTextError(
+                    msg.message ?? "Live voice session disconnected. Please try again."
+                  );
+                  setTextErrorRetryable(true);
+                  if (pendingTurnTextRef.current) {
+                    setLastFailedTurnText(pendingTurnTextRef.current);
+                  }
+                } else {
+                  voiceModeRef.current = "idle";
+                  setVoiceStatus("error");
+                  setVoiceError(msg.message ?? "Live voice session disconnected.");
+                }
+                return;
+              }
+
+              if (msg.didEscalateThisTurn) {
+                triggerHandoffMoment();
+              }
+              if (msg.context) {
+                setContext(msg.context);
+              }
+              clearTurnTimer();
+              pendingTurnTextRef.current = null;
+              setSendingTurn(false);
+              setInterimCaller("");
+              setInterimAgent("");
+              void fetchGrounding();
+            }
+          } catch {
+            // Ignore malformed server frame
+          }
+        };
+
+        ws.onerror = () => {
+          if (!settled && !captureMic) {
+            intentionalCloseRef.current = true;
+            engine.stop();
+            if (audioRef.current === engine) audioRef.current = null;
+            if (wsRef.current === ws) wsRef.current = null;
+            voiceModeRef.current = "idle";
+            settle(false);
+            return;
+          }
+          if (!intentionalCloseRef.current) {
+            clearTurnTimer();
+            setSendingTurn(false);
+            engine.stop();
+            if (audioRef.current === engine) audioRef.current = null;
+            if (voiceModeRef.current === "text") {
+              voiceModeRef.current = "idle";
+              setVoiceStatus("idle");
+              setTextError("The AI model is busy right now. Please try again in a few seconds.");
+              setTextErrorRetryable(true);
+              if (pendingTurnTextRef.current) {
+                setLastFailedTurnText(pendingTurnTextRef.current);
+              }
+            } else {
+              voiceModeRef.current = "idle";
+              setVoiceStatus("error");
+              setVoiceError("WebSocket connection error during live voice session.");
+            }
+          }
+        };
+
+        ws.onclose = () => {
+          if (!settled && !captureMic) {
+            engine.stop();
+            if (audioRef.current === engine) audioRef.current = null;
+            if (wsRef.current === ws) wsRef.current = null;
+            voiceModeRef.current = "idle";
+            settle(false);
+            return;
+          }
+          if (!intentionalCloseRef.current) {
+            clearTurnTimer();
+            setSendingTurn(false);
+            engine.stop();
+            if (audioRef.current === engine) audioRef.current = null;
+            if (voiceModeRef.current === "text") {
+              voiceModeRef.current = "idle";
+              setVoiceStatus("idle");
+              if (pendingTurnTextRef.current) {
+                setTextError("Live connection closed before reply completed. Please try again.");
+                setTextErrorRetryable(true);
+                setLastFailedTurnText(pendingTurnTextRef.current);
+              }
+            } else {
+              voiceModeRef.current = "idle";
+              setVoiceStatus("error");
+              setVoiceError((prev) => prev ?? "Voice WebSocket connection closed unexpectedly.");
+            }
+          }
+          if (wsRef.current === ws) wsRef.current = null;
+        };
+      });
+    },
+    [sessionId, stopVoice, clearTurnTimer, fetchGrounding, triggerHandoffMoment]
+  );
+
+  const startVoice = useCallback(async () => {
+    await openLiveSocket(true);
+  }, [openLiveSocket]);
+
+  const sendRestTurnFallback = useCallback(
     async (text: string) => {
-      setTextError(null);
-      setTextErrorRetryable(false);
-
-      // If voice session is connected, stream text directly into the live session
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        setLastFailedTurnText(null);
-        wsRef.current.send(JSON.stringify({ text }));
-        return;
-      }
-
-      setSendingTurn(true);
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 45_000);
       try {
         const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}/turn`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
+          signal: controller.signal,
         });
 
         const payload = (await resp.json()) as {
@@ -408,15 +533,58 @@ export default function App() {
           setContext(payload.context);
         }
         void fetchGrounding();
-      } catch {
-        setTextError("Network error while reaching the server. Please try again.");
+      } catch (err) {
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        setTextError(
+          isAbort
+            ? "The AI model is busy right now. Please try again in a few seconds."
+            : "Network error while reaching the server. Please try again."
+        );
         setTextErrorRetryable(true);
         setLastFailedTurnText(text);
       } finally {
+        window.clearTimeout(abortTimer);
+        clearTurnTimer();
+        pendingTurnTextRef.current = null;
         setSendingTurn(false);
       }
     },
-    [sessionId, fetchGrounding, triggerHandoffMoment]
+    [sessionId, clearTurnTimer, fetchGrounding, triggerHandoffMoment]
+  );
+
+  const handleSendTextTurn = useCallback(
+    async (text: string) => {
+      setTextError(null);
+      setTextErrorRetryable(false);
+      setLastFailedTurnText(null);
+      clearTurnTimer();
+      pendingTurnTextRef.current = text;
+      setSendingTurn(true);
+
+      turnTimerRef.current = window.setTimeout(() => {
+        pendingTurnTextRef.current = null;
+        setSendingTurn(false);
+        setTextError("The AI model is busy right now. Please try again in a few seconds.");
+        setTextErrorRetryable(true);
+        setLastFailedTurnText(text);
+      }, 45_000);
+
+      // Prefer Live WebSocket session (audio + captions) when open or connectable
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ text }));
+        return;
+      }
+
+      const liveConnected = await openLiveSocket(false);
+      if (liveConnected && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ text }));
+        return;
+      }
+
+      // REST /turn fallback only when WebSocket cannot connect
+      await sendRestTurnFallback(text);
+    },
+    [clearTurnTimer, openLiveSocket, sendRestTurnFallback]
   );
 
   const handleRetryTextTurn = useCallback(async () => {
@@ -744,6 +912,7 @@ export default function App() {
             context={activeContext}
             aiConfigured={demoFrame ? true : aiConfigured}
             aiMode={aiMode}
+            demoActive={demoActive}
             voiceStatus={activeVoiceStatus}
             voiceError={demoFrame ? null : voiceError}
             micPermissionDenied={demoFrame ? false : micPermissionDenied}
@@ -926,7 +1095,7 @@ export default function App() {
           className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs"
           style={{ color: "var(--faint)" }}
         >
-          <span>ShiftDesk AI · GenOS Team</span>
+          <span>ShiftDesk AI · Team Ctrl Alt Elite</span>
           <span>MIT License · Synthetic Grounding Fixtures</span>
         </div>
       </footer>

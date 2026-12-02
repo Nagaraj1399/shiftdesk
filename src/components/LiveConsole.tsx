@@ -16,6 +16,7 @@ import {
 import type { ConversationContextSnapshot, ToolCallRecord, TurnRecord } from "../types";
 import type { VoiceAudioEngine } from "../lib/audioClient";
 import { computeSyntheticVoiceWave } from "../lib/demoScript";
+import { getLanguageMeta } from "../lib/languages";
 import { HoloOrb, type HoloOrbState } from "./HoloOrb";
 import { SentimentGauge } from "./SentimentGauge";
 import { SpatialPanel } from "./SpatialPanel";
@@ -24,6 +25,7 @@ interface LiveConsoleProps {
   context: ConversationContextSnapshot;
   aiConfigured?: boolean;
   aiMode?: "api-key" | "vertex";
+  demoActive?: boolean;
   voiceStatus: "idle" | "connecting" | "connected" | "error";
   voiceError: string | null;
   micPermissionDenied: boolean;
@@ -72,12 +74,17 @@ const SCENARIO_CARDS = [
     subtitle: "Multilingual support",
     prompt: "Vanakkam, booking BK-1002 status enna irukku?",
   },
+  {
+    accessibleName: "Multilingual",
+    title: "Multilingual",
+    subtitle: "Telugu booking check",
+    prompt: "నమస్కారం, బుకింగ్ BK-1004 స్థితి ఏమిటి?",
+  },
 ];
 
 function formatLanguageCode(lang: string): { short: string; label: string } {
-  if (lang === "ta") return { short: "தமிழ்", label: "Tamil (ta)" };
-  if (lang === "hi") return { short: "हिंदी", label: "Hindi (hi)" };
-  return { short: "EN", label: "English (en)" };
+  const meta = getLanguageMeta(lang);
+  return { short: meta.nativeLabel, label: meta.label };
 }
 
 function summarizeToolResult(tc: ToolCallRecord): string {
@@ -106,7 +113,7 @@ function formatToolArgsInline(args: Record<string, unknown>): string {
 
 function extractTransferredIds(turns: TurnRecord[]): string {
   const found = new Set<string>();
-  const idPattern = /\b(?:BK|SKU|TKT)-\d+\b/gi;
+  const idPattern = /\b(?:BK|SKU|TK|TKT)-\d+\b/gi;
   for (const turn of turns) {
     const matches = turn.text.match(idPattern);
     if (matches) {
@@ -133,6 +140,7 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
   context,
   aiConfigured = true,
   aiMode = "api-key",
+  demoActive = false,
   voiceStatus,
   voiceError,
   micPermissionDenied,
@@ -522,13 +530,21 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
               />
               <span
                 className="font-medium tracking-wide"
-                style={{ color: voiceStatus === "connected" ? "var(--lime)" : "var(--muted)" }}
+                style={{
+                  color: demoActive
+                    ? "var(--amber)"
+                    : voiceStatus === "connected"
+                      ? "var(--lime)"
+                      : "var(--muted)",
+                }}
               >
-                {voiceStatus === "connected"
-                  ? "Gemini Live Connected"
-                  : voiceStatus === "connecting"
-                    ? "Connecting Live API…"
-                    : "Voice Standby"}
+                {demoActive
+                  ? "Demo mode · scripted"
+                  : voiceStatus === "connected"
+                    ? "Gemini Live Connected"
+                    : voiceStatus === "connecting"
+                      ? "Connecting Live API…"
+                      : "Voice Standby"}
               </span>
             </div>
 
@@ -775,7 +791,7 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
             <div className="font-hud text-[10px] font-semibold" style={{ color: "var(--muted)" }}>
               Quick scenarios
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
               {SCENARIO_CARDS.map((card) => (
                 <button
                   key={card.accessibleName}
@@ -835,7 +851,7 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Type instead… type a caller utterance (EN, தமிழ், हिंदी)"
+                placeholder="Type instead… type a caller utterance (EN, தமிழ், हिंदी, తెలుగు…)"
                 aria-label="Type instead"
                 className="holo-focus flex-1 rounded-full px-4 py-2.5 text-sm transition-colors"
                 style={{

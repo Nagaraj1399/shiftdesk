@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import * as THREE from "three";
 import type { VoiceAudioEngine } from "../lib/audioClient";
+import { getLanguageMeta } from "../lib/languages";
 
 export type HoloOrbState =
   | "Ready"
@@ -678,9 +679,8 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
     if (state === "Handing off") return "SPECIALIST LIVE";
     if (state === "Thinking") return "THINKING";
     if (state === "Speaking") {
-      if (language === "ta") return "SPEAKING · தமிழ்";
-      if (language === "hi") return "SPEAKING · हिंदी";
-      return "SPEAKING";
+      const meta = getLanguageMeta(language);
+      return `SPEAKING · ${meta.nativeLabel}`;
     }
     if (activeAgent === "escalation") return "SPECIALIST LIVE";
     if (state === "Listening") return "LISTENING";

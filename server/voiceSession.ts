@@ -2,7 +2,7 @@ import { Modality, type LiveConnectConfig, type LiveServerMessage } from "@googl
 import type { WebSocket } from "ws";
 import { getGeminiClient, getLiveModel } from "./geminiClient.ts";
 import { getOrCreateContext, type ConversationContext } from "./context.ts";
-import { evaluateCallerSignal } from "./sentiment.ts";
+import { detectLanguageFromText, evaluateCallerSignal } from "./sentiment.ts";
 import { executeGroundingTool, GROUNDING_TOOL_DECLARATIONS } from "./tools.ts";
 import { EscalationAgent } from "./agents/escalationAgent.ts";
 import type { ToolCallRecord } from "./types.ts";
@@ -25,6 +25,54 @@ export function shouldProcessLiveSessionEvent(
     return false;
   }
   return activeSessionId === entry.id;
+}
+
+export interface PreResponseEscalationOutcome {
+  shouldEscalate: boolean;
+  detectedLanguage: string;
+  reason: string | null;
+}
+
+/**
+ * Evaluates a completed caller utterance before FrontAgent emits audio or executes tools.
+ * If the escalation gate is crossed or escalation is requested, commits the caller turn
+ * and escalation state to ctx immediately so FrontAgent's turn/ticket can be discarded.
+ */
+export function evaluatePreResponseEscalation(
+  callerText: string,
+  ctx: ConversationContext
+): PreResponseEscalationOutcome {
+  const clean = callerText.trim();
+  const evaluation = evaluateCallerSignal(clean, ctx);
+  ctx.detectedLanguage = evaluation.detectedLanguage;
+
+  const shouldEscalate =
+    !ctx.escalated &&
+    Boolean(clean) &&
+    (evaluation.score <= ctx.escalationThreshold ||
+      evaluation.explicitEscalation ||
+      evaluation.complexityEscalation);
+
+  if (!shouldEscalate) {
+    return {
+      shouldEscalate: false,
+      detectedLanguage: evaluation.detectedLanguage,
+      reason: null,
+    };
+  }
+
+  const reason =
+    evaluation.reason ??
+    `Sentiment score ${evaluation.score.toFixed(2)} crossed threshold ${ctx.escalationThreshold.toFixed(2)}`;
+  ctx.recordSentiment(evaluation.score, evaluation.signals);
+  ctx.addTurn("caller", clean);
+  ctx.escalate(reason);
+
+  return {
+    shouldEscalate: true,
+    detectedLanguage: evaluation.detectedLanguage,
+    reason,
+  };
 }
 
 export class HandoffAudioBuffer {
@@ -64,6 +112,7 @@ export class HandoffAudioBuffer {
 }
 
 const OPTIONAL_LIVE_CONFIG_FIELDS = [
+  "enableAffectiveDialog",
   "sessionResumption",
   "contextWindowCompression",
   "realtimeInputConfig",
@@ -73,7 +122,7 @@ type OptionalLiveField = (typeof OPTIONAL_LIVE_CONFIG_FIELDS)[number];
 
 function isUnsupportedConfigFieldError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "");
-  return /INVALID_ARGUMENT|Unknown name|not supported|unsupported|cannot find field|1007|sessionResumption|contextWindowCompression|realtimeInputConfig/i.test(
+  return /INVALID_ARGUMENT|Unknown name|not supported|unsupported|cannot find field|1007|enableAffectiveDialog|sessionResumption|contextWindowCompression|realtimeInputConfig/i.test(
     msg
   );
 }
@@ -118,7 +167,7 @@ function buildFrontLiveInstruction(ctx: ConversationContext): string {
     "You handle routine requests: booking lookups, inventory checks, and creating support tickets.",
     "STRICT GROUNDING RULE: Never guess or invent booking IDs, slot times, SKUs, stock counts, or ticket numbers.",
     "Always call `get_booking`, `search_bookings`, `get_inventory_item`, `search_inventory`, or `create_ticket` to look up real SQLite data before answering.",
-    "Support callers in English, Tamil, or Hindi seamlessly—reply in the language the caller uses.",
+    "Always reply in the same language and script the caller is using, including code-switched speech; keep IDs such as BK-1001 and SKU-103 in Latin characters.",
     recentContext,
   ]
     .filter(Boolean)
@@ -129,6 +178,7 @@ function buildEscalationLiveInstruction(ctx: ConversationContext): string {
   return [
     EscalationAgent.buildSystemInstruction(ctx),
     "VOICE DELIVERY RULES: Speak calmly, empathetically, and decisively in 2-3 clear spoken sentences.",
+    "Always reply in the same language and script the caller is using, including code-switched speech; keep IDs such as BK-1001 and SKU-103 in Latin characters.",
     "Acknowledge the caller's exact prior issue, booking/SKU IDs, and frustration immediately—never ask them to repeat themselves.",
   ].join("\n");
 }
@@ -141,10 +191,12 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
   let closed = false;
   let handoffInProgress = false;
   const handoffAudioBuffer = new HandoffAudioBuffer(MAX_HANDOFF_AUDIO_BYTES);
+  const queuedHandoffTexts: string[] = [];
 
   let pendingCallerTranscript = "";
   let pendingAgentTranscript = "";
   let pendingToolCalls: ToolCallRecord[] = [];
+  let turnCallerEvaluated = false;
   let lastInputTranscriptionAt: number | null = null;
   let currentTurnLatencyMs: number | undefined = undefined;
 
@@ -164,6 +216,34 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
     });
   };
 
+  const triggerImmediateFrontHandoff = (callerText: string) => {
+    // Discard FrontAgent partial reply, pending tool calls, and retire FrontAgent immediately
+    pendingCallerTranscript = "";
+    pendingAgentTranscript = "";
+    pendingToolCalls = [];
+    turnCallerEvaluated = false;
+    lastInputTranscriptionAt = null;
+    currentTurnLatencyMs = undefined;
+
+    if (activeEntry) {
+      activeEntry.retired = true;
+      activeEntry = null;
+    }
+
+    safeSend({ type: "interrupted" });
+    safeSend({
+      type: "sidecar",
+      escalated: true,
+      didEscalateThisTurn: true,
+      transcript: callerText,
+      context: ctx.toSnapshot(),
+    });
+
+    if (!handoffInProgress && !closed) {
+      void performLiveHandoff();
+    }
+  };
+
   const flushPendingTurns = async () => {
     const callerText = pendingCallerTranscript.trim();
     const agentText = pendingAgentTranscript.trim();
@@ -173,6 +253,7 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
     pendingCallerTranscript = "";
     pendingAgentTranscript = "";
     pendingToolCalls = [];
+    turnCallerEvaluated = false;
     lastInputTranscriptionAt = null;
     currentTurnLatencyMs = undefined;
 
@@ -198,26 +279,27 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
       }
     }
 
-    if (agentText) {
+    if (agentText && !shouldTriggerHandoff) {
       ctx.addTurn("agent", agentText, {
-        agentRole: ctx.activeAgent === "escalation" && !shouldTriggerHandoff ? "escalation" : "front",
+        agentRole: ctx.activeAgent === "escalation" ? "escalation" : "front",
         toolCalls: tools,
         latencyMs: turnLatencyMs,
       });
     }
 
-    if (callerText || agentText || tools.length > 0) {
+    if (callerText || (agentText && !shouldTriggerHandoff) || (tools.length > 0 && !shouldTriggerHandoff)) {
       safeSend({
         type: "sidecar",
         escalated: ctx.escalated,
         didEscalateThisTurn: shouldTriggerHandoff,
-        transcript: agentText || callerText,
-        ...(turnLatencyMs !== undefined ? { latencyMs: turnLatencyMs } : {}),
+        transcript: shouldTriggerHandoff ? callerText : agentText || callerText,
+        ...(turnLatencyMs !== undefined && !shouldTriggerHandoff ? { latencyMs: turnLatencyMs } : {}),
         context: ctx.toSnapshot(),
       });
     }
 
     if (shouldTriggerHandoff && !handoffInProgress && !closed) {
+      safeSend({ type: "interrupted" });
       await performLiveHandoff();
     }
   };
@@ -240,6 +322,7 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
           prebuiltVoiceConfig: { voiceName },
         },
       },
+      enableAffectiveDialog: true,
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       realtimeInputConfig: {
@@ -285,18 +368,45 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
               const content = message.serverContent;
               if (content?.interrupted) {
                 pendingAgentTranscript = "";
+                pendingToolCalls = [];
+                turnCallerEvaluated = false;
                 currentTurnLatencyMs = undefined;
                 safeSend({ type: "interrupted" });
               }
 
               if (content?.inputTranscription?.text) {
                 pendingCallerTranscript += content.inputTranscription.text;
+                const detected = detectLanguageFromText(pendingCallerTranscript);
+                ctx.detectedLanguage = detected;
                 lastInputTranscriptionAt = Date.now();
                 currentTurnLatencyMs = undefined;
                 safeSend({
                   type: "interim_caller",
                   text: pendingCallerTranscript,
+                  detectedLanguage: detected,
                 });
+              }
+
+              const toolCalls = message.toolCall?.functionCalls ?? [];
+              const hasOutputText = Boolean(content?.outputTranscription?.text);
+              const hasOutputAudio = Boolean(
+                content?.modelTurn?.parts?.some((p) => Boolean(p.inlineData?.data))
+              );
+
+              // P1-1: Score caller text as soon as FrontAgent starts responding (toolCall, outputTranscription, or audio)
+              if (
+                !ctx.escalated &&
+                !turnCallerEvaluated &&
+                pendingCallerTranscript.trim().length > 0 &&
+                (toolCalls.length > 0 || hasOutputText || hasOutputAudio)
+              ) {
+                turnCallerEvaluated = true;
+                const callerText = pendingCallerTranscript.trim();
+                const outcome = evaluatePreResponseEscalation(callerText, ctx);
+                if (outcome.shouldEscalate) {
+                  triggerImmediateFrontHandoff(callerText);
+                  return;
+                }
               }
 
               if (content?.outputTranscription?.text) {
@@ -321,7 +431,6 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
                 }
               }
 
-              const toolCalls = message.toolCall?.functionCalls ?? [];
               if (toolCalls.length > 0 && sessionRef) {
                 const functionResponses = toolCalls.map((call) => {
                   const { result, record } = executeGroundingTool(
@@ -496,8 +605,19 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
           audio: { data: bufferedFrame, mimeType: "audio/pcm;rate=16000" },
         });
       }
+
+      // Flush any text inputs queued during hand-off
+      while (queuedHandoffTexts.length > 0) {
+        const queuedText = queuedHandoffTexts.shift()!;
+        pendingCallerTranscript = queuedText;
+        turnCallerEvaluated = false;
+        lastInputTranscriptionAt = Date.now();
+        currentTurnLatencyMs = undefined;
+        liveSession.sendRealtimeInput({ text: queuedText });
+      }
     } catch (err) {
       handoffAudioBuffer.drain();
+      queuedHandoffTexts.length = 0;
       const msg = err instanceof Error ? err.message : "Failed to complete specialist hand-off";
       sendDisconnectError(msg);
       closed = true;
@@ -538,15 +658,34 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
           audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" },
         });
       } else if (msg.text && msg.text.trim()) {
-        if (handoffInProgress || !liveSession) return;
         const callerText = msg.text.trim();
+        const detected = detectLanguageFromText(callerText);
+        ctx.detectedLanguage = detected;
+        safeSend({
+          type: "interim_caller",
+          text: callerText,
+          detectedLanguage: detected,
+        });
+
+        if (handoffInProgress || !liveSession) {
+          queuedHandoffTexts.push(callerText);
+          return;
+        }
+
+        // If typed input crosses escalation gate before FrontAgent starts, hand off immediately
+        if (!ctx.escalated) {
+          const preCheck = evaluatePreResponseEscalation(callerText, ctx);
+          if (preCheck.shouldEscalate) {
+            triggerImmediateFrontHandoff(callerText);
+            return;
+          }
+        }
+
         pendingCallerTranscript = callerText;
+        turnCallerEvaluated = false;
         lastInputTranscriptionAt = Date.now();
         currentTurnLatencyMs = undefined;
-        liveSession.sendClientContent({
-          turns: [{ role: "user", parts: [{ text: callerText }] }],
-          turnComplete: true,
-        });
+        liveSession.sendRealtimeInput({ text: callerText });
       }
     } catch {
       // Ignore malformed client frames
@@ -560,6 +699,7 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
       activeEntry = null;
     }
     handoffAudioBuffer.drain();
+    queuedHandoffTexts.length = 0;
     if (liveSession) {
       try {
         liveSession.close();
@@ -570,3 +710,4 @@ export async function attachVoiceSession(clientWs: WebSocket, sessionId: string)
     }
   });
 }
+

@@ -1,5 +1,10 @@
 import type { Content } from "@google/genai";
-import { defaultGeminiGenerateTurn, type GenerateTurnFn } from "../agentRunner.ts";
+import {
+  DEFAULT_TURN_CAP_MS,
+  TurnTimeoutError,
+  defaultGeminiGenerateTurn,
+  type GenerateTurnFn,
+} from "../agentRunner.ts";
 import { getTextModel } from "../geminiClient.ts";
 import { executeGroundingTool, GROUNDING_TOOL_DECLARATIONS } from "../tools.ts";
 import type { ConversationContext } from "../context.ts";
@@ -41,7 +46,8 @@ export class EscalationAgent {
       "Open immediately by referencing the exact facts, IDs, and prior friction already present in the shared transcript below.",
       `Escalation trigger reason: ${ctx.escalationReason ?? "Complexity or frustration threshold crossed"}.`,
       `Current caller sentiment score: ${ctx.sentimentScore.toFixed(2)} (threshold ${ctx.escalationThreshold.toFixed(2)}).`,
-      `Detected language: ${ctx.detectedLanguage}. Respond empathetically in the caller's language.`,
+      "Always reply in the same language and script the caller is using, including code-switched speech; keep IDs such as BK-1001 and SKU-103 in Latin characters.",
+      `Detected language: ${ctx.detectedLanguage}.`,
       ctx.customerName ? `Customer name from context: ${ctx.customerName}.` : "",
       "STRICT GROUNDING RULE: Never invent any booking ID, slot time, inventory count, or ticket ID. Use the SQLite tools (`get_booking`, `search_bookings`, `get_inventory_item`, `search_inventory`, `create_ticket`) to verify records or log a priority ticket.",
       "If the caller is upset about an unresolved or repeated issue and no new ticket has been opened in this session yet, proactively log a high-priority ticket via `create_ticket` and cite the real returned ticket ID.",
@@ -68,6 +74,7 @@ export class EscalationAgent {
     ctx.addTurn("caller", callerText);
 
     try {
+      const deadlineMs = Date.now() + DEFAULT_TURN_CAP_MS;
       const model = getTextModel();
       const contents: Content[] = this.buildContents(ctx);
       const toolCalls: ToolCallRecord[] = [];
@@ -80,11 +87,15 @@ export class EscalationAgent {
         systemInstruction,
         agentRole: "escalation",
         tools: [{ functionDeclarations: GROUNDING_TOOL_DECLARATIONS }],
+        deadlineMs,
       });
       totalTokens += response.totalTokens ?? 0;
 
       let rounds = 0;
       while (response.functionCalls && response.functionCalls.length > 0 && rounds < 4) {
+        if (Date.now() >= deadlineMs) {
+          throw new TurnTimeoutError("EscalationAgent turn exceeded 45s time cap.");
+        }
         rounds += 1;
         if (response.modelContent) {
           contents.push(response.modelContent);
@@ -117,6 +128,7 @@ export class EscalationAgent {
           systemInstruction,
           agentRole: "escalation",
           tools: [{ functionDeclarations: GROUNDING_TOOL_DECLARATIONS }],
+          deadlineMs,
         });
         totalTokens += response.totalTokens ?? 0;
       }

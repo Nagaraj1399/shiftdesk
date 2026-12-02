@@ -21,7 +21,7 @@ test("60-second scripted demo sequence hits every beat deterministically", () =>
   const thinking = evaluateDemoFrame(12000);
   assert.equal(thinking.sendingTurn, true);
   assert.equal(thinking.pendingToolCalls[0]?.name, "get_booking");
-  assert.equal(thinking.context.customerName, "Ananya Krishnan");
+  assert.equal(thinking.context.customerName, "Karthikeyan Sundaram");
 
   // Beat 4: FrontAgent speaks answer with synthetic voice envelope
   const frontSpeak = evaluateDemoFrame(16000);
@@ -61,5 +61,5 @@ test("60-second scripted demo sequence hits every beat deterministically", () =>
   const tamilReply = evaluateDemoFrame(55000);
   assert.equal(tamilReply.context.detectedLanguage, "ta");
   assert.equal(tamilReply.demoSpeaking, true);
-  assert.match(tamilReply.context.turns.at(-1)?.text ?? "", /TKT-9042/);
+  assert.match(tamilReply.context.turns.at(-1)?.text ?? "", /TK-2023/);
 });

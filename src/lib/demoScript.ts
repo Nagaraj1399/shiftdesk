@@ -43,14 +43,14 @@ export interface DemoFrame {
 
 const CALLER_Q1 = "Hi, can you check the status of booking BK-1001?";
 const FRONT_A1 =
-  "I checked booking BK-1001 for Ananya Krishnan. Your AC compressor repair is confirmed for today at 14:30 with technician Arjun.";
+  "I checked booking BK-1001 for Karthikeyan Sundaram. Your HVAC compressor inspection is confirmed for 29 Nov at 10:00.";
 const CALLER_Q2 =
   "This is my third time calling about BK-1001 and it is still not fixed! I need a specialist right now.";
 const SPECIALIST_A2 =
-  "I have your full context for BK-1001, Ananya—no need to repeat anything. I've opened priority P1 ticket TKT-9042 and dispatched our senior lead for today's 14:30 slot.";
+  "I have your full context for BK-1001, Karthikeyan—no need to repeat anything. I've opened priority P1 ticket TK-2023 and dispatched our senior HVAC lead for your 29 Nov 10:00 slot.";
 const CALLER_Q3_TA = "நன்றி, டெக்னீஷியன் எத்தனை மணிக்கு வருவார்?";
 const SPECIALIST_A3_TA =
-  "நிச்சயமாக அனன்யா. P1 டிக்கெட் TKT-9042 மூலம் மூத்த டெக்னீஷியன் இன்று மதியம் 2:30 மணிக்கு சரியாக வருவார்.";
+  "நிச்சயமாக கார்த்திகேயன். P1 டிக்கெட் TK-2023 மூலம் மூத்த டெக்னீஷியன் 29 நவம்பர் காலை 10:00 மணிக்கு சரியாக வருவார்.";
 
 const BOOKING_TOOL: ToolCallRecord = {
   name: "get_booking",
@@ -58,10 +58,10 @@ const BOOKING_TOOL: ToolCallRecord = {
   result: {
     found: true,
     id: "BK-1001",
-    customer_name: "Ananya Krishnan",
-    service: "AC Compressor Repair",
+    customer_name: "Karthikeyan Sundaram",
+    service: "HVAC Compressor Inspection",
     status: "confirmed",
-    slot_time: "Today 14:30",
+    slot_time: "2026-11-29 10:00",
   },
   ts: 1700000011500,
 };
@@ -70,12 +70,12 @@ const TICKET_TOOL: ToolCallRecord = {
   name: "create_ticket",
   args: {
     booking_id: "BK-1001",
-    customer_name: "Ananya Krishnan",
+    customer_name: "Karthikeyan Sundaram",
     priority: "P1",
-    issue: "Repeat unresolved compressor repair — immediate specialist dispatch",
+    issue: "Repeat unresolved HVAC compressor inspection — immediate specialist dispatch",
   },
   result: {
-    id: "TKT-9042",
+    id: "TK-2023",
     priority: "P1",
     status: "open",
   },
@@ -199,7 +199,7 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
   const escalated = elapsedMs >= 29000;
   const activeAgent: "front" | "escalation" = escalated ? "escalation" : "front";
   const detectedLanguage = elapsedMs >= 45000 ? "ta" : "en";
-  const customerName = elapsedMs >= 11500 ? "Ananya Krishnan" : null;
+  const customerName = elapsedMs >= 11500 ? "Karthikeyan Sundaram" : null;
 
   const voiceStatus: "idle" | "connected" = elapsedMs >= 3500 ? "connected" : "idle";
   const handingOff = elapsedMs >= 29000 && elapsedMs < 32200;

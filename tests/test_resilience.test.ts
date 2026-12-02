@@ -6,7 +6,10 @@ import { FrontAgent } from "../server/agents/frontAgent.ts";
 import { EscalationAgent } from "../server/agents/escalationAgent.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import {
+  DEFAULT_ATTEMPT_TIMEOUT_MS,
+  DEFAULT_TURN_CAP_MS,
   generateContentWithRetryAndFallback,
+  TurnTimeoutError,
   type GenerateTurnFn,
 } from "../server/agentRunner.ts";
 import {
@@ -17,7 +20,9 @@ import {
   isGeminiConfigured,
 } from "../server/geminiClient.ts";
 import { mapTurnErrorToHttpResponse } from "../server/errorMapper.ts";
+import { detectLanguageFromText, evaluateCallerSignal } from "../server/sentiment.ts";
 import {
+  evaluatePreResponseEscalation,
   HandoffAudioBuffer,
   MAX_HANDOFF_AUDIO_BYTES,
   shouldProcessLiveSessionEvent,
@@ -289,4 +294,107 @@ test("Test 8e: Error mapper returns friendly JSON without leaking raw Gemini JSO
   assert.equal(mappedConfig.status, 503);
   assert.equal(mappedConfig.body.code, "CONFIG");
   assert.equal(mappedConfig.body.retryable, false);
+});
+
+test("Test 8f: Hanging model call times out within turn cap and maps to MODEL_BUSY", async () => {
+  assert.equal(DEFAULT_ATTEMPT_TIMEOUT_MS, 20_000);
+  assert.equal(DEFAULT_TURN_CAP_MS, 45_000);
+
+  const startedAt = Date.now();
+  let capturedError: unknown = null;
+
+  try {
+    await generateContentWithRetryAndFallback(
+      {
+        model: "gemini-4-hydrogen",
+        contents: [],
+        systemInstruction: "test",
+        agentRole: "front",
+        tools: [],
+      },
+      async () =>
+        new Promise<GenerateContentResponse>(() => {
+          // Never resolves
+        }),
+      {
+        attemptTimeoutMs: 40,
+        turnCapMs: 110,
+        backoffMs: [10, 10, 10],
+        jitterMs: 0,
+      }
+    );
+    assert.fail("Expected TurnTimeoutError to be thrown");
+  } catch (err) {
+    capturedError = err;
+  }
+
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(elapsedMs < 1000, `Expected turn to terminate promptly within cap, took ${elapsedMs}ms`);
+  assert.ok(capturedError instanceof TurnTimeoutError);
+
+  const mapped = mapTurnErrorToHttpResponse(capturedError);
+  assert.equal(mapped.status, 503);
+  assert.equal(mapped.body.code, "MODEL_BUSY");
+  assert.equal(mapped.body.retryable, true);
+  assert.equal(
+    mapped.body.error,
+    "The AI model is busy right now. Please try again in a few seconds."
+  );
+});
+
+test("Test 8g: Multilingual detection covers all 12 scripts/languages and triggers escalation cues", () => {
+  const scriptSamples: Array<[string, string]> = [
+    ["en", "Please check booking BK-1001"],
+    ["ta", "வணக்கம், BK-1001 நிலை என்ன?"],
+    ["hi", "नमस्ते, मेरी बुकिंग BK-1002 की स्थिति क्या है?"],
+    ["mr", "नमस्कार, माझं बुकिंग BK-1003 अजून प्रलंबित आहे"],
+    ["te", "నమస్కారం, నా బుకింగ్ BK-1004 స్థితి ఏమిటి?"],
+    ["kn", "ನಮಸ್ಕಾರ, ನನ್ನ ಬುಕಿಂಗ್ BK-1005 ಸ್ಥಿತಿ ಏನು?"],
+    ["ml", "നമസ്കാരം, എന്റെ ബുക്കിംഗ് BK-1006 സ്ഥിതി എന്താണ്?"],
+    ["bn", "নমস্কার, আমার বুকিং BK-1007 এর অবস্থা কী?"],
+    ["gu", "નમસ્તે, મારી બુકિંગ BK-1008 ની સ્થિતિ શું છે?"],
+    ["pa", "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੇਰੀ ਬੁਕਿੰਗ BK-1009 ਦਾ ਸਟੇਟਸ ਕੀ ਹੈ?"],
+    ["or", "ନମସ୍କାର, ମୋର ବୁକିଂ BK-1010 ର ସ୍ଥିତି କଣ?"],
+    ["ur", "السلام علیکم، میری بکنگ BK-1011 کی حیثیت کیا ہے؟"],
+  ];
+
+  for (const [expectedCode, text] of scriptSamples) {
+    assert.equal(detectLanguageFromText(text), expectedCode, `Expected ${expectedCode} for "${text}"`);
+  }
+
+  const escalationUtterances: Array<[string, string]> = [
+    ["te", "మూడోసారి కాల్ చేస్తున్నాను, ఇంకా పరిష్కారం కాలేదు! చాలా కోపంగా ఉంది, మేనేజర్ కావాలి"],
+    ["kn", "ಮೂರನೇ ಬಾರಿ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ, ಇನ್ನೂ ಸರಿ ಮಾಡಿಲ್ಲ! ತುಂಬಾ ಕೋಪ ಬರುತ್ತಿದೆ, ಮ್ಯಾನೇಜರ್ ಬೇಕು"],
+    ["ml", "മൂന്നാം തവണ വിളിക്കുകയാണ്, ഇതുവരെ ശരിയായില്ല! വളരെ ദേഷ്യം വരുന്നു, മാനേജർ വേണം"],
+    ["mr", "तिसऱ्यांदा कॉल करत आहे, अजूनही दुरुस्त झालेलं नाही! खूप राग आलाय, मॅनेजर पाहिजे"],
+    ["bn", "তৃতীয়বার কল করছি, এখনও ঠিক হয়নি! খুব রাগ হচ্ছে, ম্যানেজার চাই"],
+  ];
+
+  for (const [lang, text] of escalationUtterances) {
+    const ctx = new ConversationContext(`lang-${lang}`);
+    const signal = evaluateCallerSignal(text, ctx);
+    assert.equal(signal.detectedLanguage, lang);
+    assert.ok(
+      signal.score <= ctx.escalationThreshold || signal.explicitEscalation,
+      `Expected ${lang} angry caller to cross escalation threshold, got score=${signal.score}`
+    );
+  }
+});
+
+test("Test 8h: Pre-response escalation cuts off FrontAgent before it answers or creates a ticket", () => {
+  const routineCtx = new ConversationContext("pre-response-routine");
+  const routineOutcome = evaluatePreResponseEscalation("Check booking BK-1001", routineCtx);
+  assert.equal(routineOutcome.shouldEscalate, false);
+  assert.equal(routineCtx.escalated, false);
+  assert.equal(routineCtx.turns.length, 0);
+
+  const angryCtx = new ConversationContext("pre-response-angry");
+  const angryText = "This is the third time I'm calling about BK-1001 and it is still not fixed!";
+  const angryOutcome = evaluatePreResponseEscalation(angryText, angryCtx);
+  assert.equal(angryOutcome.shouldEscalate, true);
+  assert.equal(angryCtx.escalated, true);
+  assert.equal(angryCtx.activeAgent, "escalation");
+  assert.equal(angryCtx.turns.length, 1);
+  assert.equal(angryCtx.turns[0].speaker, "caller");
+  assert.equal(angryCtx.turns[0].text, angryText);
 });
