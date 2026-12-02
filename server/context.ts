@@ -30,6 +30,10 @@ export class ConversationContext {
       agentRole?: "front" | "escalation";
       toolCalls?: ToolCallRecord[];
       latencyMs?: number;
+      model?: string;
+      inputTokens?: number;
+      outputTokens?: number;
+      totalTokens?: number;
     }
   ): this {
     this.turns.push({
@@ -40,6 +44,10 @@ export class ConversationContext {
       ts: Date.now(),
       toolCalls: options?.toolCalls && options.toolCalls.length > 0 ? options.toolCalls : undefined,
       ...(options?.latencyMs !== undefined ? { latencyMs: options.latencyMs } : {}),
+      ...(options?.model ? { model: options.model } : {}),
+      ...(options?.inputTokens !== undefined ? { inputTokens: options.inputTokens } : {}),
+      ...(options?.outputTokens !== undefined ? { outputTokens: options.outputTokens } : {}),
+      ...(options?.totalTokens !== undefined ? { totalTokens: options.totalTokens } : {}),
     });
     return this;
   }

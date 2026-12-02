@@ -35,6 +35,33 @@ export interface TurnRecord {
   ts: number;
   toolCalls?: ToolCallRecord[];
   latencyMs?: number;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
+
+export interface CallSummary {
+  sessionId: string;
+  issue: string;
+  ids: string[];
+  actionsTaken: string[];
+  escalationReason: string | null;
+  nextStep: string;
+  callerLanguage: string;
+  summaryLocalized: string;
+  summaryEnglish: string;
+  generatedAt: string;
+}
+
+export interface SessionCallMetric {
+  sessionId: string;
+  resolvedByFrontOnly: boolean;
+  escalatedWithZeroRepeat: boolean;
+  latenciesMs: number[];
+  totalTokens: number;
+  repeatQuestionsAvoided: number;
+  durationMs: number;
 }
 
 export interface SentimentHistoryPoint {

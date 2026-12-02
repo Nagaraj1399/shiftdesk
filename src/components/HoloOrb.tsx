@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import * as THREE from "three";
 import type { VoiceAudioEngine } from "../lib/audioClient";
-import { getLanguageMeta } from "../lib/languages";
+import { getLanguageMeta, ORBIT_LANGUAGES } from "../lib/languages";
 
 export type HoloOrbState =
   | "Ready"
@@ -32,6 +32,7 @@ const SIMPLEX_VERTEX_SHADER = /* glsl */ `
   uniform float uAmp;
   uniform float uMode;
   uniform float uShockwave;
+  uniform float uLangRipple;
   uniform float uPixelRatio;
 
   attribute float aSeed;
@@ -141,6 +142,15 @@ const SIMPLEX_VERTEX_SHADER = /* glsl */ `
       disp += shockBand * 0.28;
     }
 
+    // Language-switch equatorial ripple
+    if (uLangRipple > 0.001 && uLangRipple < 0.999) {
+      float waveX = mix(-1.2, 1.2, uLangRipple);
+      float distLang = abs(dir.x - waveX);
+      float langBand = smoothstep(0.26, 0.0, distLang);
+      shockBand = max(shockBand, langBand * 0.85);
+      disp += langBand * 0.22;
+    }
+
     vec3 displaced = warpedDir * (1.0 + disp);
     vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPosition;
@@ -242,6 +252,7 @@ interface OrbSceneProps {
   state: HoloOrbState;
   activeAgent: "front" | "escalation";
   audioLevel: number;
+  language: string;
   audioEngineRef?: React.RefObject<VoiceAudioEngine | null>;
   syntheticAmpRef?: React.RefObject<number>;
   didEscalateThisTurn: boolean;
@@ -253,6 +264,7 @@ const OrbScene: React.FC<OrbSceneProps> = ({
   state,
   activeAgent,
   audioLevel,
+  language,
   audioEngineRef,
   syntheticAmpRef,
   didEscalateThisTurn,
@@ -266,6 +278,9 @@ const OrbScene: React.FC<OrbSceneProps> = ({
 
   const shockwaveRef = useRef(0);
   const shockwaveActiveRef = useRef(false);
+  const langRippleRef = useRef(0);
+  const langRippleActiveRef = useRef(false);
+  const prevLangRef = useRef(language);
   const dollyTimerRef = useRef(0);
   const smoothedAmpRef = useRef(0.08);
   const ringOpacityRef = useRef(0);
@@ -278,9 +293,16 @@ const OrbScene: React.FC<OrbSceneProps> = ({
     }
   }, [state, didEscalateThisTurn]);
 
+  useEffect(() => {
+    if (prevLangRef.current !== language) {
+      prevLangRef.current = language;
+      langRippleRef.current = 0.002;
+      langRippleActiveRef.current = true;
+    }
+  }, [language]);
+
   const { geometry, ringGeometry, coreTexture, shaderMaterial, fresnelMaterial, ringMaterial } =
     useMemo(() => {
-      // Fibonacci sphere distribution for ~4,000 evenly spaced points
       const positions = new Float32Array(particleCount * 3);
       const seeds = new Float32Array(particleCount);
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -299,7 +321,6 @@ const OrbScene: React.FC<OrbSceneProps> = ({
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
 
-      // Thin orbiting particle ring for Thinking state
       const ringCount = 260;
       const ringPos = new Float32Array(ringCount * 3);
       for (let i = 0; i < ringCount; i += 1) {
@@ -318,6 +339,7 @@ const OrbScene: React.FC<OrbSceneProps> = ({
           uAmp: { value: 0.08 },
           uMode: { value: 0 },
           uShockwave: { value: 0 },
+          uLangRipple: { value: 0 },
           uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.5) },
           uColor: { value: COLOR_CYAN.clone() },
           uAccentColor: { value: COLOR_MAGENTA.clone() },
@@ -375,7 +397,6 @@ const OrbScene: React.FC<OrbSceneProps> = ({
     const dt = Math.min(delta, 0.05);
     shaderMaterial.uniforms.uTime.value += dt;
 
-    // Determine target color
     const targetColor =
       state === "Handing off" || activeAgent === "escalation"
         ? COLOR_CORAL
@@ -386,7 +407,6 @@ const OrbScene: React.FC<OrbSceneProps> = ({
     shaderMaterial.uniforms.uColor.value.lerp(targetColor, Math.min(1, dt * 5.2));
     fresnelMaterial.uniforms.uColor.value.copy(shaderMaterial.uniforms.uColor.value);
 
-    // Sample live audio analysers or synthetic text-speech envelope
     const engine = audioEngineRef?.current;
     const inputLv = engine ? engine.getInputLevel() : 0;
     const outputLv = engine ? engine.getOutputLevel() : 0;
@@ -417,7 +437,6 @@ const OrbScene: React.FC<OrbSceneProps> = ({
     shaderMaterial.uniforms.uMode.value = modeVal;
     fresnelMaterial.uniforms.uAmp.value = smoothedAmpRef.current;
 
-    // Shockwave sweep during hand-off
     if (shockwaveActiveRef.current) {
       shockwaveRef.current += dt * 1.15;
       if (shockwaveRef.current >= 1) {
@@ -427,14 +446,21 @@ const OrbScene: React.FC<OrbSceneProps> = ({
     }
     shaderMaterial.uniforms.uShockwave.value = shockwaveRef.current;
 
-    // Camera subtle 600ms dolly-in on handoff
+    if (langRippleActiveRef.current) {
+      langRippleRef.current += dt * 1.5;
+      if (langRippleRef.current >= 1) {
+        langRippleRef.current = 0;
+        langRippleActiveRef.current = false;
+      }
+    }
+    shaderMaterial.uniforms.uLangRipple.value = langRippleRef.current;
+
     if (dollyTimerRef.current > 0) {
       dollyTimerRef.current = Math.max(0, dollyTimerRef.current - dt);
     }
-    const targetZ = dollyTimerRef.current > 0 ? 2.86 : 3.35;
+    const targetZ = dollyTimerRef.current > 0 ? 2.84 : 3.35;
     camera.position.z += (targetZ - camera.position.z) * Math.min(1, dt * 7);
 
-    // Subtle rotation of sphere + inner core scale
     if (pointsRef.current) {
       const spinSpeed = state === "Thinking" ? 0.55 : state === "Speaking" ? 0.28 : 0.12;
       pointsRef.current.rotation.y += dt * spinSpeed;
@@ -449,7 +475,6 @@ const OrbScene: React.FC<OrbSceneProps> = ({
       );
     }
 
-    // Orbiting thinking particle ring
     const targetRingOpacity = state === "Thinking" ? 0.88 : 0;
     ringOpacityRef.current += (targetRingOpacity - ringOpacityRef.current) * Math.min(1, dt * 6);
     ringMaterial.opacity = ringOpacityRef.current;
@@ -601,8 +626,19 @@ const HoloOrbFallbackCanvas: React.FC<FallbackCanvasProps> = ({
       }
     };
 
+    const handleVis = () => {
+      if (!document.hidden && !reducedMotion) {
+        window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVis);
     renderFrame();
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", handleVis);
+    };
   }, [audioEngineRef, syntheticAmpRef, reducedMotion]);
 
   return (
@@ -610,7 +646,7 @@ const HoloOrbFallbackCanvas: React.FC<FallbackCanvasProps> = ({
       ref={canvasRef}
       width={240}
       height={240}
-      className="w-[240px] h-[240px]"
+      className="w-full h-full"
     />
   );
 };
@@ -648,6 +684,10 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const [langRippleKey, setLangRippleKey] = useState(0);
+  const [coralFlashKey, setCoralFlashKey] = useState(0);
+  const [orbitAngle, setOrbitAngle] = useState(0);
+  const prevLangRef = useRef(language);
   const [caps, setCaps] = useState<{ supported: boolean; isSoftware: boolean }>(() =>
     typeof window !== "undefined"
       ? detectWebGlCapabilities()
@@ -669,34 +709,92 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
     };
   }, []);
 
+  // D2: Language-switch ripple trigger
+  useEffect(() => {
+    if (prevLangRef.current !== language) {
+      prevLangRef.current = language;
+      setLangRippleKey((k) => k + 1);
+    }
+  }, [language]);
+
+  // D3: Coral flash on escalation handoff
+  useEffect(() => {
+    if (state === "Handing off" || didEscalateThisTurn) {
+      setCoralFlashKey((k) => k + 1);
+    }
+  }, [state, didEscalateThisTurn]);
+
+  // D1: Gentle language orbital rotation (paused when hidden or reduced-motion)
+  useEffect(() => {
+    if (reducedMotion || isHidden) return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      setOrbitAngle((prev) => (prev + dt * 0.18) % (Math.PI * 2));
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [reducedMotion, isHidden]);
+
   const lowPower =
     caps.isSoftware ||
     (typeof navigator !== "undefined" && (navigator.hardwareConcurrency ?? 8) <= 4);
   const particleCount = lowPower ? 1800 : 4000;
   const useWebGl = caps.supported && !contextLost && !reducedMotion;
 
+  const activeLangMeta = useMemo(() => getLanguageMeta(language), [language]);
+
+  const orbitNodes = useMemo(() => {
+    const baseList = [...ORBIT_LANGUAGES];
+    if (!baseList.some((l) => l.code === activeLangMeta.code)) {
+      baseList.splice(0, 1, activeLangMeta);
+    }
+    const activeIndex = baseList.findIndex((l) => l.code === activeLangMeta.code);
+    const count = baseList.length;
+
+    return baseList.map((langItem, idx) => {
+      const isActive = langItem.code === activeLangMeta.code;
+      // Rotate ring so active language sits smoothly at front-bottom (theta = PI / 2)
+      const relativeIdx = (idx - Math.max(0, activeIndex) + count) % count;
+      const theta = isActive
+        ? Math.PI / 2
+        : Math.PI / 2 + (relativeIdx / count) * Math.PI * 2 + orbitAngle * 0.45;
+      const xPct = 50 + Math.cos(theta) * 46;
+      const yPct = 50 + Math.sin(theta) * 44;
+      return {
+        meta: langItem,
+        isActive,
+        xPct,
+        yPct,
+        depth: Math.sin(theta), // > 0 means front half of orbit
+      };
+    });
+  }, [activeLangMeta, orbitAngle]);
+
   const hudStatusLabel = useMemo(() => {
     if (state === "Handing off") return "SPECIALIST LIVE";
     if (state === "Thinking") return "THINKING";
     if (state === "Speaking") {
-      const meta = getLanguageMeta(language);
-      return `SPEAKING · ${meta.nativeLabel}`;
+      return `SPEAKING · ${activeLangMeta.nativeLabel}`;
     }
     if (activeAgent === "escalation") return "SPECIALIST LIVE";
     if (state === "Listening") return "LISTENING";
     return "READY";
-  }, [state, activeAgent, language]);
+  }, [state, activeAgent, activeLangMeta]);
 
   return (
-    <div className="flex flex-col items-center gap-3.5 select-none">
+    <div className="flex flex-col items-center gap-3.5 select-none max-w-full">
       <div
-        className="relative flex items-center justify-center w-[240px] h-[240px] sm:w-[264px] sm:h-[264px]"
+        className="relative flex items-center justify-center w-[224px] h-[224px] sm:w-[300px] sm:h-[300px]"
         aria-label={`Voice orb status: ${hudStatusLabel}`}
       >
         {/* Outer reactive holographic glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-4 rounded-full transition-colors duration-500"
+          className="pointer-events-none absolute inset-6 rounded-full transition-colors duration-500"
           style={{
             background:
               "radial-gradient(circle, rgba(var(--accent-rgb), 0.34) 0%, rgba(124, 77, 255, 0.14) 55%, transparent 74%)",
@@ -704,11 +802,38 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
           }}
         />
 
+        {/* D3: Coral escalation flash */}
+        {coralFlashKey > 0 && (
+          <div
+            key={`coral-flash-${coralFlashKey}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-4 rounded-full animate-holo-lang-ripple"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(255,92,122,0.52) 0%, rgba(255,92,122,0.12) 55%, transparent 75%)",
+              border: "2px solid rgba(255, 92, 122, 0.85)",
+            }}
+          />
+        )}
+
+        {/* D2: Language-switch shock ripple */}
+        {langRippleKey > 0 && (
+          <div
+            key={`lang-ripple-${langRippleKey}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-5 rounded-full animate-holo-lang-ripple"
+            style={{
+              border: "2px solid var(--accent)",
+              boxShadow: "0 0 22px rgba(var(--accent-rgb), 0.65)",
+            }}
+          />
+        )}
+
         {/* HUD Ring 1: Slow dashed outer reticle */}
         <svg
           aria-hidden="true"
           viewBox="0 0 264 264"
-          className="pointer-events-none absolute inset-0 w-full h-full animate-holo-cw-slow"
+          className="pointer-events-none absolute inset-3 sm:inset-4 w-[calc(100%-24px)] h-[calc(100%-24px)] sm:w-[calc(100%-32px)] sm:h-[calc(100%-32px)] animate-holo-cw-slow"
         >
           <circle
             cx="132"
@@ -726,7 +851,7 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
         <svg
           aria-hidden="true"
           viewBox="0 0 264 264"
-          className="pointer-events-none absolute inset-0 w-full h-full animate-holo-cw-fast"
+          className="pointer-events-none absolute inset-3 sm:inset-4 w-[calc(100%-24px)] h-[calc(100%-24px)] sm:w-[calc(100%-32px)] sm:h-[calc(100%-32px)] animate-holo-cw-fast"
         >
           <circle
             cx="132"
@@ -751,7 +876,7 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
         <svg
           aria-hidden="true"
           viewBox="0 0 264 264"
-          className="pointer-events-none absolute inset-0 w-full h-full animate-holo-ccw-mid"
+          className="pointer-events-none absolute inset-3 sm:inset-4 w-[calc(100%-24px)] h-[calc(100%-24px)] sm:w-[calc(100%-32px)] sm:h-[calc(100%-32px)] animate-holo-ccw-mid"
         >
           <path
             d="M 44 64 A 104 104 0 0 1 196 49"
@@ -771,9 +896,42 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
           />
         </svg>
 
+        {/* D1: Native language orbital ring around the orb */}
+        <div
+          aria-hidden="true"
+          data-testid="language-orbit"
+          className="pointer-events-none absolute inset-0 z-20"
+        >
+          {orbitNodes.map((node) => {
+            const scale = node.isActive ? 1.06 : 0.78 + Math.max(0, node.depth) * 0.16;
+            const opacity = node.isActive ? 1 : 0.35 + Math.max(0, node.depth + 1) * 0.22;
+            return (
+              <span
+                key={node.meta.code}
+                className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-medium whitespace-nowrap transition-all duration-300"
+                style={{
+                  left: `${node.xPct.toFixed(1)}%`,
+                  top: `${node.yPct.toFixed(1)}%`,
+                  transform: `translate(-50%, -50%) scale(${scale.toFixed(2)})`,
+                  opacity,
+                  zIndex: node.isActive ? 30 : 15,
+                  background: node.isActive ? "rgba(12, 16, 36, 0.92)" : "rgba(5, 6, 15, 0.48)",
+                  border: node.isActive
+                    ? "1px solid var(--accent)"
+                    : "1px solid rgba(120, 200, 255, 0.14)",
+                  color: node.isActive ? "var(--accent)" : "var(--muted)",
+                  boxShadow: node.isActive ? "0 0 16px rgba(var(--accent-rgb), 0.55)" : "none",
+                }}
+              >
+                {node.meta.nativeLabel}
+              </span>
+            );
+          })}
+        </div>
+
         {/* 3D WebGL Particle Sphere or 2D Canvas Fallback */}
         <div
-          className="relative z-10 w-[216px] h-[216px] sm:w-[236px] sm:h-[236px] rounded-full overflow-hidden flex items-center justify-center"
+          className="relative z-10 w-[168px] h-[168px] sm:w-[232px] sm:h-[232px] rounded-full overflow-hidden flex items-center justify-center"
           style={{ mixBlendMode: "screen" }}
         >
           {useWebGl ? (
@@ -804,6 +962,7 @@ export const HoloOrb: React.FC<HoloOrbProps> = ({
                 state={state}
                 activeAgent={activeAgent}
                 audioLevel={audioLevel}
+                language={language}
                 audioEngineRef={audioEngineRef}
                 syntheticAmpRef={syntheticAmpRef}
                 didEscalateThisTurn={didEscalateThisTurn}

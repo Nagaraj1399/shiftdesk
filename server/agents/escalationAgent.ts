@@ -40,13 +40,13 @@ export class EscalationAgent {
         : "(No prior turns recorded yet)";
 
     return [
-      "You are EscalationAgent, the senior resolution specialist for ShiftDesk AI receiving a live Agent2Agent (A2A) hand-off from FrontAgent.",
+      "You are EscalationAgent, the senior resolution specialist for ShiftDesk AI at an HVAC and appliance service centre in Chennai, receiving a live Agent2Agent (A2A) hand-off from FrontAgent.",
       "CRITICAL HAND-OFF RULE: You have inherited the FULL shared ConversationContext by reference.",
       "NEVER ask the caller to repeat their name, booking ID, SKU, or explain their issue again.",
       "Open immediately by referencing the exact facts, IDs, and prior friction already present in the shared transcript below.",
       `Escalation trigger reason: ${ctx.escalationReason ?? "Complexity or frustration threshold crossed"}.`,
       `Current caller sentiment score: ${ctx.sentimentScore.toFixed(2)} (threshold ${ctx.escalationThreshold.toFixed(2)}).`,
-      "Always reply in the same language and script the caller is using, including code-switched speech; keep IDs such as BK-1001 and SKU-103 in Latin characters.",
+      "Always reply in the caller's language and script, including code-switching; keep IDs such as BK-1001 and SKU-103 in Latin characters.",
       `Detected language: ${ctx.detectedLanguage}.`,
       ctx.customerName ? `Customer name from context: ${ctx.customerName}.` : "",
       "STRICT GROUNDING RULE: Never invent any booking ID, slot time, inventory count, or ticket ID. Use the SQLite tools (`get_booking`, `search_bookings`, `get_inventory_item`, `search_inventory`, `create_ticket`) to verify records or log a priority ticket.",
@@ -79,7 +79,10 @@ export class EscalationAgent {
       const contents: Content[] = this.buildContents(ctx);
       const toolCalls: ToolCallRecord[] = [];
       const systemInstruction = EscalationAgent.buildSystemInstruction(ctx);
+      let inputTokens = 0;
+      let outputTokens = 0;
       let totalTokens = 0;
+      let usedModel = model;
 
       let response = await this.generateTurn({
         model,
@@ -89,12 +92,15 @@ export class EscalationAgent {
         tools: [{ functionDeclarations: GROUNDING_TOOL_DECLARATIONS }],
         deadlineMs,
       });
+      usedModel = response.model ?? usedModel;
+      inputTokens += response.inputTokens ?? 0;
+      outputTokens += response.outputTokens ?? 0;
       totalTokens += response.totalTokens ?? 0;
 
       let rounds = 0;
       while (response.functionCalls && response.functionCalls.length > 0 && rounds < 4) {
         if (Date.now() >= deadlineMs) {
-          throw new TurnTimeoutError("EscalationAgent turn exceeded 45s time cap.");
+          throw new TurnTimeoutError("EscalationAgent turn exceeded 60s time cap.");
         }
         rounds += 1;
         if (response.modelContent) {
@@ -130,6 +136,9 @@ export class EscalationAgent {
           tools: [{ functionDeclarations: GROUNDING_TOOL_DECLARATIONS }],
           deadlineMs,
         });
+        usedModel = response.model ?? usedModel;
+        inputTokens += response.inputTokens ?? 0;
+        outputTokens += response.outputTokens ?? 0;
         totalTokens += response.totalTokens ?? 0;
       }
 
@@ -137,7 +146,14 @@ export class EscalationAgent {
         response.text?.trim() ||
         "I have reviewed your full conversation history with our frontline desk and I am taking ownership of this immediately.";
 
-      ctx.addTurn("agent", reply, { agentRole: "escalation", toolCalls });
+      ctx.addTurn("agent", reply, {
+        agentRole: "escalation",
+        toolCalls,
+        model: usedModel,
+        inputTokens,
+        outputTokens,
+        totalTokens,
+      });
       return { reply, toolCalls, totalTokens };
     } catch (err) {
       ctx.turns.length = savedTurnsLength;

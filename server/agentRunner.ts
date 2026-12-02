@@ -14,6 +14,9 @@ export interface ModelTurnOutput {
   text?: string;
   functionCalls?: FunctionCall[];
   modelContent?: Content;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
   totalTokens?: number;
 }
 
@@ -21,8 +24,8 @@ export type GenerateTurnFn = (input: ModelTurnInput) => Promise<ModelTurnOutput>
 
 export const RETRY_BACKOFF_MS = [500, 1500, 3500] as const;
 export const DEFAULT_MAX_ATTEMPTS = 3;
-export const DEFAULT_ATTEMPT_TIMEOUT_MS = 20_000;
-export const DEFAULT_TURN_CAP_MS = 45_000;
+export const DEFAULT_ATTEMPT_TIMEOUT_MS = 30_000;
+export const DEFAULT_TURN_CAP_MS = 60_000;
 
 export class TurnTimeoutError extends Error {
   public readonly status = 503;
@@ -95,6 +98,9 @@ export function isRetryableGeminiError(err: unknown): boolean {
       return true;
     }
     if (/\b(HTTP|status(?:\s+code)?)\s*[:=]?\s*(429|500|503)\b/i.test(message)) {
+      return true;
+    }
+    if (/Unexpected server response:\s*(429|500|503)\b/i.test(message)) {
       return true;
     }
   }
@@ -205,6 +211,7 @@ export async function generateContentWithRetryAndFallback(
   const deadlineMs = retryOptions.deadlineMs ?? input.deadlineMs ?? now() + turnCapMs;
 
   let response: GenerateContentResponse;
+  let usedModel = primaryModel;
   try {
     response = await withRetry((signal) => invokeGenerateContent(primaryModel, signal), {
       ...retryOptions,
@@ -221,6 +228,7 @@ export async function generateContentWithRetryAndFallback(
       fallbackModel &&
       fallbackModel !== primaryModel
     ) {
+      usedModel = fallbackModel;
       const fallbackTimeout = Math.max(1, Math.min(attemptTimeoutMs, remainingMs));
       response = await runWithAttemptTimeout(
         (signal) => invokeGenerateContent(fallbackModel, signal),
@@ -232,11 +240,18 @@ export async function generateContentWithRetryAndFallback(
     }
   }
 
+  const inputTokens = response.usageMetadata?.promptTokenCount ?? 0;
+  const outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
+  const totalTokens = response.usageMetadata?.totalTokenCount ?? inputTokens + outputTokens;
+
   return {
     text: response.text,
     functionCalls: response.functionCalls,
     modelContent: response.candidates?.[0]?.content,
-    totalTokens: response.usageMetadata?.totalTokenCount ?? 0,
+    model: usedModel,
+    inputTokens,
+    outputTokens,
+    totalTokens,
   };
 }
 

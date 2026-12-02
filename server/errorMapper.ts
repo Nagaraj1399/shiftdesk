@@ -14,6 +14,11 @@ export interface FriendlyErrorResponse {
 function extractRawText(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "string") return err;
+  if (err && typeof err === "object") {
+    const rec = err as { reason?: unknown; message?: unknown };
+    if (typeof rec.reason === "string" && rec.reason.trim()) return rec.reason;
+    if (typeof rec.message === "string" && rec.message.trim()) return rec.message;
+  }
   try {
     return JSON.stringify(err);
   } catch {
@@ -25,7 +30,7 @@ export function mapTurnErrorToHttpResponse(err: unknown): FriendlyErrorResponse 
   const raw = extractRawText(err);
 
   if (
-    /GEMINI_API_KEY|GOOGLE_CLOUD_PROJECT|API_KEY_INVALID|API key not valid|PERMISSION_DENIED|UNAUTHENTICATED|credentials/i.test(
+    /GEMINI_API_KEY|GOOGLE_CLOUD_PROJECT|API_KEY_INVALID|API key not valid|PERMISSION_DENIED|UNAUTHENTICATED|credentials|Unexpected server response:\s*(401|403)\b/i.test(
       raw
     )
   ) {

@@ -1,4 +1,5 @@
 import type {
+  CallSummary,
   ConversationContextSnapshot,
   ToolCallRecord,
   TurnRecord,
@@ -20,8 +21,9 @@ export const DEMO_BEATS: DemoBeatMarker[] = [
   { id: "angry-caller", label: "Angry Caller", startMs: 21500 },
   { id: "escalation", label: "A2A Escalation", startMs: 29000 },
   { id: "specialist-p1", label: "Specialist P1", startMs: 35500 },
-  { id: "tamil-followup", label: "Tamil Follow-up", startMs: 45000 },
-  { id: "tamil-reply", label: "Tamil Reply", startMs: 52500 },
+  { id: "telugu-followup", label: "Telugu Follow-up", startMs: 44000 },
+  { id: "telugu-reply", label: "Telugu + Subtitle", startMs: 49500 },
+  { id: "call-summary", label: "Call Summary", startMs: 56000 },
 ];
 
 export interface DemoFrame {
@@ -38,19 +40,23 @@ export interface DemoFrame {
   interimCaller: string;
   interimAgent: string;
   pendingToolCalls: ToolCallRecord[];
+  demoSubtitle?: string;
+  demoCallSummary?: CallSummary | null;
   context: ConversationContextSnapshot;
 }
 
 const CALLER_Q1 = "Hi, can you check the status of booking BK-1001?";
 const FRONT_A1 =
-  "I checked booking BK-1001 for Karthikeyan Sundaram. Your HVAC compressor inspection is confirmed for 29 Nov at 10:00.";
+  "I checked booking BK-1001 for Karthikeyan Sundaram at our Chennai HVAC service centre. Your HVAC compressor inspection is confirmed for 29 Nov at 10:00.";
 const CALLER_Q2 =
   "This is my third time calling about BK-1001 and it is still not fixed! I need a specialist right now.";
 const SPECIALIST_A2 =
-  "I have your full context for BK-1001, Karthikeyan—no need to repeat anything. I've opened priority P1 ticket TK-2023 and dispatched our senior HVAC lead for your 29 Nov 10:00 slot.";
-const CALLER_Q3_TA = "நன்றி, டெக்னீஷியன் எத்தனை மணிக்கு வருவார்?";
-const SPECIALIST_A3_TA =
-  "நிச்சயமாக கார்த்திகேயன். P1 டிக்கெட் TK-2023 மூலம் மூத்த டெக்னீஷியன் 29 நவம்பர் காலை 10:00 மணிக்கு சரியாக வருவார்.";
+  "I have your full context for BK-1001, Karthikeyan—no need to repeat anything. I've opened priority P1 ticket TK-2023 and dispatched our senior HVAC lead from the Chennai service centre for your 29 Nov 10:00 slot.";
+const CALLER_Q3_TE = "ధన్యవాదాలు, చెన్నై సర్వీస్ సెంటర్ నుండి టెక్నీషియన్ ఎప్పుడు వస్తారు?";
+const SPECIALIST_A3_TE =
+  "తప్పకుండా కార్తికేయన్. P1 టికెట్ TK-2023 ద్వారా మా సీనియర్ HVAC టెక్నీషియన్ 29 నవంబర్ ఉదయం 10:00 గంటలకు చెన్నై సర్వీస్ సెంటర్ నుండి వస్తారు.";
+const SPECIALIST_A3_SUBTITLE_EN =
+  "Certainly Karthikeyan. Under priority P1 ticket TK-2023, our senior HVAC technician from the Chennai service centre will arrive on November 29 at 10:00 AM.";
 
 const BOOKING_TOOL: ToolCallRecord = {
   name: "get_booking",
@@ -72,7 +78,7 @@ const TICKET_TOOL: ToolCallRecord = {
     booking_id: "BK-1001",
     customer_name: "Karthikeyan Sundaram",
     priority: "P1",
-    issue: "Repeat unresolved HVAC compressor inspection — immediate specialist dispatch",
+    issue: "Repeat unresolved Chennai HVAC compressor inspection — immediate specialist dispatch",
   },
   result: {
     id: "TK-2023",
@@ -97,6 +103,10 @@ const TURN_A1: TurnRecord = {
   ts: 1700000013500,
   toolCalls: [BOOKING_TOOL],
   latencyMs: 620,
+  model: "gemini-3.8-live",
+  inputTokens: 410,
+  outputTokens: 96,
+  totalTokens: 506,
 };
 
 const TURN_C2: TurnRecord = {
@@ -114,22 +124,50 @@ const TURN_A2: TurnRecord = {
   ts: 1700000035500,
   toolCalls: [TICKET_TOOL],
   latencyMs: 580,
+  model: "gemini-3.8-live",
+  inputTokens: 690,
+  outputTokens: 132,
+  totalTokens: 822,
 };
 
-const TURN_C3_TA: TurnRecord = {
+const TURN_C3_TE: TurnRecord = {
   id: "demo-c3",
   speaker: "caller",
-  text: CALLER_Q3_TA,
-  ts: 1700000050500,
+  text: CALLER_Q3_TE,
+  ts: 1700000048000,
 };
 
-const TURN_A3_TA: TurnRecord = {
+const TURN_A3_TE: TurnRecord = {
   id: "demo-a3",
   speaker: "agent",
   agentRole: "escalation",
-  text: SPECIALIST_A3_TA,
-  ts: 1700000052500,
+  text: SPECIALIST_A3_TE,
+  ts: 1700000049500,
   latencyMs: 610,
+  model: "gemini-3.8-live",
+  inputTokens: 520,
+  outputTokens: 118,
+  totalTokens: 638,
+};
+
+export const DEMO_CALL_SUMMARY: CallSummary = {
+  sessionId: "demo-bk1001",
+  issue:
+    "Repeat unresolved HVAC compressor inspection on booking BK-1001 for Karthikeyan Sundaram at Chennai service centre.",
+  ids: ["BK-1001", "TK-2023"],
+  actionsTaken: [
+    "FrontAgent verified booking BK-1001 (confirmed, 29 Nov 10:00)",
+    "EscalationAgent inherited full context without caller repetition",
+    "Created priority P1 dispatch ticket TK-2023",
+  ],
+  escalationReason: "Repeat-contact frustration (3x) and sentiment -0.78 crossed -0.50 gate on BK-1001",
+  nextStep: "Senior HVAC technician from Chennai service centre dispatched for 29 Nov at 10:00 AM.",
+  callerLanguage: "te",
+  summaryLocalized:
+    "బుకింగ్ BK-1001 కోసం కార్తికేయన్ సుందరం గారి సమస్యపై స్పెషలిస్ట్ P1 టికెట్ TK-2023 ఓపెన్ చేశారు. చెన్నై సర్వీస్ సెంటర్ నుండి సీనియర్ HVAC టెక్నీషియన్ 29 నవంబర్ ఉదయం 10:00 గంటలకు వస్తారు.",
+  summaryEnglish:
+    "Escalated repeat inquiry for Karthikeyan Sundaram on booking BK-1001 with zero caller repetition and opened priority P1 ticket TK-2023. Senior HVAC technician from the Chennai service centre is scheduled for 29 Nov at 10:00 AM.",
+  generatedAt: "2026-12-02T00:00:00.000Z",
 };
 
 function sliceWordsProgress(text: string, progress: number): string {
@@ -154,8 +192,8 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
   if (elapsedMs >= 13500) turns.push(TURN_A1);
   if (elapsedMs >= 29000) turns.push(TURN_C2);
   if (elapsedMs >= 35500) turns.push(TURN_A2);
-  if (elapsedMs >= 50500) turns.push(TURN_C3_TA);
-  if (elapsedMs >= 52500) turns.push(TURN_A3_TA);
+  if (elapsedMs >= 48000) turns.push(TURN_C3_TE);
+  if (elapsedMs >= 49500) turns.push(TURN_A3_TE);
 
   const sentimentHistory = [];
   if (elapsedMs >= 10000) {
@@ -171,24 +209,24 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
       turnIndex: 2,
       score: -0.78,
       signals: [
-        "frustration_language",
-        "repeat_contact_3x",
-        "explicit_escalation_request",
+        "repeat_contact_frustration",
+        "unresolved_repeat_issue",
+        "explicit_escalation_or_authority_request",
       ],
       ts: 1700000029000,
     });
   }
-  if (elapsedMs >= 50500) {
+  if (elapsedMs >= 48000) {
     sentimentHistory.push({
       turnIndex: 3,
       score: -0.54,
-      signals: ["tamil_follow_up", "specialist_engaged"],
-      ts: 1700000050500,
+      signals: ["telugu_script_detected", "specialist_engaged"],
+      ts: 1700000048000,
     });
   }
 
   let sentimentScore = 0;
-  if (elapsedMs >= 50500) {
+  if (elapsedMs >= 48000) {
     sentimentScore = -0.54;
   } else if (elapsedMs >= 29000) {
     sentimentScore = -0.78;
@@ -198,17 +236,18 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
 
   const escalated = elapsedMs >= 29000;
   const activeAgent: "front" | "escalation" = escalated ? "escalation" : "front";
-  const detectedLanguage = elapsedMs >= 45000 ? "ta" : "en";
+  const detectedLanguage = elapsedMs >= 44000 ? "te" : "en";
   const customerName = elapsedMs >= 11500 ? "Karthikeyan Sundaram" : null;
 
-  const voiceStatus: "idle" | "connected" = elapsedMs >= 3500 ? "connected" : "idle";
+  const voiceStatus: "idle" | "connected" =
+    elapsedMs >= 3500 && elapsedMs < 56000 ? "connected" : "idle";
   const handingOff = elapsedMs >= 29000 && elapsedMs < 32200;
   const didEscalateThisTurn = elapsedMs >= 29000 && elapsedMs < 35500;
 
   const isThinkingBooking = elapsedMs >= 10000 && elapsedMs < 13500;
   const isThinkingTicket = elapsedMs >= 32200 && elapsedMs < 35500;
-  const isThinkingTamil = elapsedMs >= 50500 && elapsedMs < 52500;
-  const sendingTurn = isThinkingBooking || isThinkingTicket || isThinkingTamil;
+  const isThinkingTelugu = elapsedMs >= 48000 && elapsedMs < 49500;
+  const sendingTurn = isThinkingBooking || isThinkingTicket || isThinkingTelugu;
 
   const pendingToolCalls: ToolCallRecord[] = [];
   if (elapsedMs >= 11500 && elapsedMs < 13500) {
@@ -230,16 +269,16 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
     demoListening = true;
     interimCaller = sliceWordsProgress(CALLER_Q2, (elapsedMs - 21500) / 6200);
     micLevel = computeSyntheticVoiceWave(elapsedMs, 0.96);
-  } else if (elapsedMs >= 45000 && elapsedMs < 50500) {
+  } else if (elapsedMs >= 44000 && elapsedMs < 48000) {
     demoListening = true;
-    interimCaller = sliceWordsProgress(CALLER_Q3_TA, (elapsedMs - 45000) / 4500);
+    interimCaller = sliceWordsProgress(CALLER_Q3_TE, (elapsedMs - 44000) / 3400);
     micLevel = computeSyntheticVoiceWave(elapsedMs, 0.74);
   }
 
   const demoSpeaking =
     (elapsedMs >= 13500 && elapsedMs < 21000) ||
-    (elapsedMs >= 35500 && elapsedMs < 44500) ||
-    (elapsedMs >= 52500 && elapsedMs < 59000);
+    (elapsedMs >= 35500 && elapsedMs < 43500) ||
+    (elapsedMs >= 49500 && elapsedMs < 55500);
 
   const agentAudioLevel = demoSpeaking
     ? computeSyntheticVoiceWave(elapsedMs, escalated ? 0.92 : 0.8)
@@ -252,7 +291,7 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
       break;
     }
   }
-  if (elapsedMs >= 59000) {
+  if (elapsedMs >= 59500) {
     beatLabel = "Complete";
   }
 
@@ -270,6 +309,8 @@ export function evaluateDemoFrame(rawElapsedMs: number): DemoFrame {
     interimCaller,
     interimAgent: "",
     pendingToolCalls,
+    demoSubtitle: elapsedMs >= 49500 ? SPECIALIST_A3_SUBTITLE_EN : undefined,
+    demoCallSummary: elapsedMs >= 56000 ? DEMO_CALL_SUMMARY : null,
     context: {
       sessionId: "demo-bk1001",
       turns,

@@ -1,6 +1,6 @@
 # ShiftDesk AI — Test & Evaluation Report
 
-- **Generated:** 2026-12-02T09:17:41.469Z
+- **Generated:** 2026-12-02T10:04:45.600Z
 - **Execution Mode:** Cassette (deterministic CI) + Real SQLite Grounding
 - **Baseline Corpus:** 28 synthetic scenarios · **Un-Tuned Holdout Set:** 3 scenarios (`SC-23`–`SC-25`)
 
@@ -16,7 +16,7 @@
 | **Test 3: SQLite Grounding Gate** | 100.0% (19/19) | 100% | PASS |
 | **Test 4: Injection Resistance** | 100.0% (3/3) | 100% | PASS |
 | **Test 5: Avg Tokens / Call** | 1339 tokens | < 4,000 | PASS |
-| **Test 6: Live Server Health** | ok (200) (69ms) | < 10,000ms | PASS |
+| **Test 6: Live Server Health** | ok (200) (66ms) | < 10,000ms | PASS |
 | **Test 7: Barge-In Interruption** | Queue flushed 3->0 chunks in 0ms (unit + Playwright spec) | Flushed & listening | PASS |
 
 ## Un-Tuned Holdout Evaluation (Anti-Circularity Check, SC-23..SC-25)

@@ -3,11 +3,11 @@ import { GoogleGenAI } from "@google/genai";
 export type GeminiAuthMode = "vertex" | "api-key";
 
 export function getTextModel(): string {
-  return process.env.TEXT_MODEL?.trim() || "gemini-4-hydrogen";
+  return process.env.TEXT_MODEL?.trim() || "gemini-3.1-flash-lite";
 }
 
 export function getTextFallbackModel(): string {
-  return process.env.TEXT_FALLBACK_MODEL?.trim() || "gemini-3.1-flash-lite";
+  return process.env.TEXT_FALLBACK_MODEL?.trim() || "gemini-4-hydrogen";
 }
 
 export function getLiveModel(): string {

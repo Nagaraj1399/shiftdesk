@@ -14,6 +14,7 @@ import {
   getTextModel,
   isGeminiConfigured,
 } from "./server/geminiClient.ts";
+import { registerSessionSummaryAndTranslateRoutes } from "./server/summaryService.ts";
 import { mapTurnErrorToHttpResponse } from "./server/errorMapper.ts";
 
 const PORT = Number(process.env.PORT || 3000);
@@ -97,6 +98,8 @@ async function startServer() {
       res.status(mapped.status).json(mapped.body);
     }
   });
+
+  registerSessionSummaryAndTranslateRoutes(app);
 
   // Vite middleware in development, static dist in production
   if (process.env.NODE_ENV !== "production") {

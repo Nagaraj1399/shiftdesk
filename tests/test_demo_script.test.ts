@@ -53,13 +53,22 @@ test("60-second scripted demo sequence hits every beat deterministically", () =>
     "P1"
   );
 
-  // Beat 8: Tamil follow-up answered in Tamil
-  const tamilAsk = evaluateDemoFrame(47500);
-  assert.equal(tamilAsk.context.detectedLanguage, "ta");
-  assert.equal(tamilAsk.demoListening, true);
+  // Beat 8-9: Telugu follow-up answered in Telugu with English subtitle
+  const teluguAsk = evaluateDemoFrame(47500);
+  assert.equal(teluguAsk.context.detectedLanguage, "te");
+  assert.equal(teluguAsk.demoListening, true);
 
-  const tamilReply = evaluateDemoFrame(55000);
-  assert.equal(tamilReply.context.detectedLanguage, "ta");
-  assert.equal(tamilReply.demoSpeaking, true);
-  assert.match(tamilReply.context.turns.at(-1)?.text ?? "", /TK-2023/);
+  const teluguReply = evaluateDemoFrame(55000);
+  assert.equal(teluguReply.context.detectedLanguage, "te");
+  assert.equal(teluguReply.demoSpeaking, true);
+  assert.match(teluguReply.context.turns.at(-1)?.text ?? "", /TK-2023/);
+  assert.match(teluguReply.demoSubtitle ?? "", /TK-2023/);
+
+  // Beat 10: Ends on Call Summary glass card
+  const summaryBeat = evaluateDemoFrame(58000);
+  assert.equal(summaryBeat.voiceStatus, "idle");
+  assert.ok(summaryBeat.demoCallSummary);
+  assert.ok(summaryBeat.demoCallSummary?.ids.includes("BK-1001"));
+  assert.ok(summaryBeat.demoCallSummary?.ids.includes("TK-2023"));
+  assert.equal(summaryBeat.demoCallSummary?.callerLanguage, "te");
 });

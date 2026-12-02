@@ -17,7 +17,7 @@ Browser (16kHz PCM Mic + Typed Input -> Live WS / 24kHz Playback)
    │  WebSocket /ws/voice/:sessionId (REST /turn fallback if WS unavailable)
    ▼
 Express WebSocket Bridge (server/voiceSession.ts)
-   ├─► Gemini Live API (LIVE_MODEL, enableAffectiveDialog: true)
+   ├─► Gemini Live API (LIVE_MODEL, one-time minimal-config retry on first-turn INVALID_ARGUMENT)
    │      ├─ inputAudioTranscription -> ctx.detectedLanguage (12 languages)
    │      ├─ native barge-in (serverContent.interrupted -> flush output queue)
    │      └─ toolCall -> SQLite Grounding (bookings, inventory, tickets)

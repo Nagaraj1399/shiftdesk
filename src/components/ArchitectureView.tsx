@@ -21,7 +21,7 @@ export const ArchitectureView: React.FC<ArchitectureViewProps> = ({
           Real-time frontline voice operations built around a deterministic sentiment gate and a zero-repeat Agent2Agent (A2A) hand-off between{" "}
           <span style={{ color: "var(--cyan)" }}>FrontAgent</span> and{" "}
           <span style={{ color: "var(--coral)" }}>EscalationAgent</span> over{" "}
-          <code className="font-mono text-xs">{liveModel}</code>.
+          <code className="font-mono text-xs">{liveModel}</code>. All languages supported by Gemini Live, with 11 Indian languages fully supported.
         </p>
       </div>
 

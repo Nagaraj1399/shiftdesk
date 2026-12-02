@@ -30,23 +30,22 @@ Built by **Team Ctrl Alt Elite** (Nagarajan R, Dhayananth G B, Basil Ahamed S) �
 - **Backend & Real-Time Streaming:** Express 4, HTTP/WebSocket bridge (`ws`), deterministic sentiment/language gate (`server/sentiment.ts`), bounded retry/timeout/fallback runner (`server/agentRunner.ts`)
 - **Frontend (`ShiftDesk Holo`):** React 19, Vite 8, Tailwind CSS v4, Three.js (`three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`), Motion (`motion/react`), Lucide icons, Web Audio API (`AudioWorklet` 16 kHz PCM capture + `ScriptProcessorNode` fallback, 24 kHz gapless `AudioBufferSourceNode` playback)
 - **AI SDK & Models (`@google/genai`):**
-  - **Gemini Live API** (`LIVE_MODEL`, default `gemini-3.8-live`) with `enableAffectiveDialog: true`, bidirectional audio, native barge-in (`serverContent.interrupted`), input/output transcription, and live function calling (`session.sendToolResponse`)
-  - **Gemini Text Reasoning & Tool Calling** (`TEXT_MODEL`, default `gemini-4-hydrogen`, with single-shot fallback to `TEXT_FALLBACK_MODEL`, default `gemini-3.1-flash-lite`)
+  - **Gemini Live API** (`LIVE_MODEL`, default `gemini-3.8-live`) for bidirectional audio, native barge-in (`serverContent.interrupted`), `sessionResumption` mid-call auto-reconnect, input/output transcription, token usage tracking, and live function calling (`session.sendToolResponse`)
+  - **Gemini Text Reasoning, Summaries & Subtitles** (`TEXT_MODEL`, default `gemini-3.1-flash-lite`, with single-shot fallback to `TEXT_FALLBACK_MODEL`, default `gemini-4-hydrogen`)
   - Supports both **AI Studio API-key mode** (`GEMINI_API_KEY`) and **Vertex AI mode** (`GOOGLE_GENAI_USE_VERTEXAI=true`)
-- **Database:** SQLite (`better-sqlite3`) seeded at `data/shiftdesk.db` with 22 bookings, 22 inventory SKUs, and 22 support tickets
+- **Database:** SQLite (`better-sqlite3`) seeded at `data/shiftdesk.db` with 22 Chennai HVAC & appliance service centre bookings, 22 inventory SKUs, and 22 support tickets
 - **Container & Hosting Target:** Multi-stage `Dockerfile` for **Google Cloud Run**
 
 ---
 
 ## Key Capabilities
 
-- **Spatial Holographic Voice Desk (`Live Desk`):** Interactive 3D particle `HoloOrb` (`Ready`, `Listening`, `Thinking`, `Speaking`, `Handing off`) pulsing with live mic and agent audio levels (cyan for `FrontAgent`, violet while thinking, coral for `EscalationAgent`), `Start Live Voice` / `End call` controls, live caller/agent captions, automatic native-script language chip, per-turn response latency badge, animated SQLite tool chips, quick scenario cards (including `"Multilingual"`), and a Live-first typed composer.
-- **12-Language Caller Support:** Detects and replies in the caller's language and script—including code-switched speech—across English (`en`), Tamil (`ta`), Hindi (`hi`), Marathi (`mr`), Telugu (`te`), Kannada (`kn`), Malayalam (`ml`), Bengali (`bn`), Gujarati (`gu`), Punjabi (`pa`), Odia (`or`), and Urdu (`ur`) with Noto Sans script font fallbacks and native-script chips (`தமிழ்`, `हिंदी`, `తెలుగు`, `ಕನ್ನಡ`, `മലയാളം`, `मराठी`, `বাংলা`, `ગુજરાતી`, `ਪੰਜਾਬੀ`, `ଓଡ଼ିଆ`, `اردو`, `English`).
-- **Pre-Response Specialist Hand-Off Cutoff:** Scores the caller's utterance as soon as input transcription finishes (`evaluatePreResponseEscalation` in `server/voiceSession.ts`). When sentiment crosses `-0.50` or complexity/authority escalation rules trigger, `FrontAgent`'s audio, partial reply, and ticket are discarded (`{ type: "interrupted" }`) and `EscalationAgent` opens immediately with full context—never asking the caller to repeat IDs or prior turns.
-- **Live-First Typed Turns & Bounded Resilience:** Typed messages and quick scenario cards open a Live WebSocket session (`/ws/voice/:sessionId`, no mic required) and send text via `sendRealtimeInput({ text })`, falling back to `POST /api/session/:id/turn` only when WebSocket cannot connect. REST `generateContent` attempts enforce a hard 20s timeout (`AbortSignal` + `Promise.race`), retry `429`/`500`/`503`/timeout failures with exponential backoff (`500ms`, `1500ms`, `3500ms` + jitter), fall back once to `TEXT_FALLBACK_MODEL`, cap turns at 45s, roll back `ctx.turns`/`ctx.sentimentHistory`/`ctx.escalated` on failure, and return friendly `Retry`-able JSON errors.
-- **Live Voice Continuity & Barge-In:** During a Live API hand-off, incoming caller PCM frames buffer up to ~2s (64 KB) while `FrontAgent`'s Live session retires safely so its `onclose` callback never kills the active call, and mid-speech interruptions flush scheduled playback chunks immediately.
-- **Scripted Demo Mode (`D` key):** Hidden-by-default 60-second deterministic playback (`src/lib/demoScript.ts`) labeled `"Demo mode · scripted"` using real `BK-1001` SQLite seed data (`Karthikeyan Sundaram`, `HVAC Compressor Inspection`, `TK-2023`) for offline walkthroughs without affecting live voice sessions.
-- **Inspection Views & Graceful Setup:** Switch between **Live Desk**, **Data** (`GroundingDbView`), **Handoff Trace** (`HandoffTraceView`), **Metrics** (`MetricsView`), and **Architecture** (`ArchitectureView`). Starts cleanly without credentials; `GET /api/health` returns `{ ok, mode, liveModel, textModel, textFallbackModel, configured }`.
+- **Spatial Holographic Voice Desk (`Live Desk`):** Voice desk for frontline teams: answers in the caller's language, hands off without repeats. Interactive 3D particle `HoloOrb` (`Ready`, `Listening`, `Thinking`, `Speaking`, `Handing off`) with orbiting native language labels, language-switch ripple & chip pop, 4-second Specialist spotlight with carried-over ID chips, dismissible 3-step **Judge tour**, quick scenario cards (including `"Telugu caller"` and `"Spanish caller"`), live captions + async `"Show English subtitles"` (`POST /api/translate`), and responsive 375px mobile support.
+- **Universal Multilingual Support:** **All languages supported by Gemini Live, with 11 Indian languages fully supported** (`en`, `ta`, `hi`, `mr`, `te`, `kn`, `ml`, `bn`, `gu`, `pa`, `or`, `ur`, plus `es`, `fr`, `de`, `ar`, `pt`, `ja`, `zh`, `id`, `ru`, etc. via script detection and `franc-min` with `"auto"` fallback). Automatically switches language on caller code-switching and keeps IDs (`BK-1001`, `SKU-103`) in Latin script.
+- **Pre-Response Specialist Hand-Off Cutoff & 3-Repeat ID Gate:** Scores the caller's utterance as soon as input transcription finishes (`evaluatePreResponseEscalation` in `server/voiceSession.ts`). When sentiment crosses `-0.50`, multilingual authority/frustration rules match, or the same `BK-XXXX` / `SKU-XXX` ID repeats across 3+ caller turns, `FrontAgent`'s audio and partial reply are discarded (`{ type: "interrupted" }`) and `EscalationAgent` opens immediately with full context—never asking the caller to repeat anything.
+- **Live-First Typed Turns, Mid-Call Resumption & Bounded Resilience:** Typed messages and quick scenario cards open a Live WebSocket session (`/ws/voice/:sessionId`, no mic required), automatically recover once from mid-call WS drops using `sessionResumption` handles (`"Reconnecting…"` pill), and fall back to `POST /api/session/:id/turn` when WebSocket cannot connect. REST attempts enforce a `30s` timeout, retry `429`/`500`/`503`/timeout with exponential backoff, fall back once to `TEXT_FALLBACK_MODEL`, cap turns at `60s`, and roll back state cleanly on failure.
+- **Post-Call Summary & Share Build:** Ending a call (`End call` or `New call`) asynchronously generates a **"Call summary"** glass card (`POST /api/session/:id/summary`) with caller issue, entity IDs, tool actions, escalation reason, next step, localized summary in the caller's language plus English summary, a **Copy** button, and a **Share build** LinkedIn clipboard template button.
+- **Inspector, Impact Panel & Scripted Demo Mode (`D` key):** **Handoff Trace** includes an expandable **"Gemini"** call inspector row per turn (model, tool args/results, latency, tokens); **Metrics** includes a real **Business Impact** session panel (calls handled, FrontAgent resolution %, zero-repeat escalations, avg TTFA, `estimate`-labelled ₹/min cost, repeat questions avoided). Pressing `D` toggles a 60-second scripted walkthrough (`Chennai HVAC BK-1001` → A2A escalation `TK-2023` → Telugu follow-up with English subtitle → Call Summary). Built for **#BuildwithGemini · Team Ctrl Alt Elite**.
 
 ---
 
@@ -64,7 +63,7 @@ flowchart LR
         WS["WebSocket Bridge\n/ws/voice/:sessionId"]
         API["REST Turn Fallback\n/api/session/:id/turn"]
         ORCH["Orchestrator\n(Rollback + Routing)"]
-        SENT["Deterministic Sentiment &\n12-Language Gate (-0.50)"]
+        SENT["Deterministic Sentiment &\nGlobal Language Gate (-0.50)"]
         CTX[("Shared ConversationContext\n(Passed by Reference)")]
         FA["FrontAgent\n(Routine Intents · Voice: Zephyr)"]
         EA["EscalationAgent\n(Specialist Resolution · Voice: Charon)"]
@@ -72,8 +71,8 @@ flowchart LR
     end
 
     subgraph Gemini["Google Gemini APIs (Server-Side)"]
-        LIVE["Gemini Live API\nLIVE_MODEL + Affective Dialog"]
-        TEXT["Gemini Text + Fallback\n20s Timeout · 45s Turn Cap"]
+        LIVE["Gemini Live API\nLIVE_MODEL (Resumption + Minimal Retry)"]
+        TEXT["Gemini Text + Fallback\n30s Timeout · 60s Turn Cap"]
     end
 
     MIC -->|"Base64 16kHz PCM / { text }"| WS
@@ -142,7 +141,7 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Standby
     Standby --> Connecting: Click "Start Live Voice" or send text
-    Connecting --> FrontLive: Gemini Live Session Ready (Zephyr + Affective Dialog)
+    Connecting --> FrontLive: Gemini Live Session Ready (Zephyr)
     Connecting --> Disconnected: Missing Credentials / Network Failure
 
     state FrontLive {
@@ -167,7 +166,7 @@ stateDiagram-v2
 
 ## Evaluation & Resilience
 
-Deterministic offline CI checks run via `npm test` (18/18 passing) against a 28-scenario baseline corpus (including English, Tamil, Hindi, Telugu, Kannada, and Malayalam routine and escalation fixtures) plus 3 un-tuned holdout scenarios (`SC-23`–`SC-25`) in [`tests/fixtures/scenarios.json`](tests/fixtures/scenarios.json), alongside unit and ephemeral HTTP/WS tests. Results are recorded in [`tests/REPORT.md`](tests/REPORT.md):
+Deterministic offline CI checks run via `npm test` (24/24 passing) against a 28-scenario baseline corpus (including English, Tamil, Hindi, Telugu, Kannada, and Malayalam routine and escalation fixtures) plus 3 un-tuned holdout scenarios (`SC-23`–`SC-25`) in [`tests/fixtures/scenarios.json`](tests/fixtures/scenarios.json), alongside unit and ephemeral HTTP/WS tests. Results are recorded in [`tests/REPORT.md`](tests/REPORT.md):
 
 | Verification Gate (Cassette CI) | Measured Result | Target Bar | Status |
 | :--- | :--- | :--- | :--- |
@@ -181,7 +180,7 @@ Deterministic offline CI checks run via `npm test` (18/18 passing) against a 28-
 | **Test 5: Token Budget** | **1,339 avg tokens/call** | < 4,000 | PASS |
 | **Test 6: Live HTTP & WS E2E** | **200 OK (`/api/health`) + WS sidecar** | < 10,000ms | PASS |
 | **Test 7: Barge-In Interruption** | **Queue flushed 3→0 chunks + Playwright spec** | Flushed & listening | PASS |
-| **Test 8: Resilience, Timeouts & Languages (`test_resilience.test.ts`)** | **Env/Vertex modes, rollback, 503 backoff/fallback, 20s/45s timeout/cap (`MODEL_BUSY`), 12-language detection/escalation, pre-response cutoff** | Pass | PASS |
+| **Test 8: Resilience, Summary & Languages (`test_resilience.test.ts`)** | **Env/Vertex modes, rollback, 503 backoff/fallback, 30s/60s timeout/cap, global language detection (`es, fr, ar, ja, te, kn, ml, auto`), 3-repeat ID gate, `/api/session/:id/summary`, WS `sessionResumption` reconnect** | Pass | PASS |
 
 Live `@google/genai` verification tracking is documented separately in [`docs/LIVE_VERIFICATION.md`](docs/LIVE_VERIFICATION.md).
 
@@ -274,8 +273,8 @@ All environment variables are documented in [`.env.example`](.env.example). Neve
 
 | Variable | Required | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `TEXT_MODEL` | No | `gemini-4-hydrogen` | Primary Gemini model for text reasoning & tool calling. |
-| `TEXT_FALLBACK_MODEL` | No | `gemini-3.1-flash-lite` | Single-attempt fallback text model after `TEXT_MODEL` retries exhaust. |
+| `TEXT_MODEL` | No | `gemini-3.1-flash-lite` | Primary Gemini model for text reasoning, tool calling, summaries & subtitles. |
+| `TEXT_FALLBACK_MODEL` | No | `gemini-4-hydrogen` | Single-attempt fallback text model after `TEXT_MODEL` retries exhaust. |
 | `LIVE_MODEL` | No | `gemini-3.8-live` | Gemini Live API bidirectional voice model. |
 | `PORT` | No | `3000` | Express + WebSocket listening port. |
 | `APP_URL` | No | — | Public URL where the service is hosted. |
@@ -345,36 +344,38 @@ gcloud run deploy shiftdesk-ai \
 │   ├── agents/
 │   │   ├── frontAgent.ts            # FrontAgent (routine intents + SQLite tools + turn rollback)
 │   │   └── escalationAgent.ts       # EscalationAgent (context-preserving specialist + turn rollback)
-│   ├── agentRunner.ts               # 20s timeout / 45s cap, backoff/fallback wrapper + Gemini turn runner
+│   ├── agentRunner.ts               # 30s timeout / 60s cap, backoff/fallback wrapper + usage tokens
 │   ├── context.ts                   # Shared ConversationContext class (single source of truth)
 │   ├── db.ts                        # Parameterized SQLite grounding queries (WAL)
 │   ├── errorMapper.ts               # Friendly HTTP error mapping (never forwards raw Gemini JSON)
 │   ├── geminiClient.ts              # Server-side @google/genai client (API-key & Vertex AI modes)
 │   ├── orchestrator.ts              # Sentiment threshold gate, context snapshot rollback & routing
 │   ├── seedData.ts                  # Synthetic grounding fixtures (bookings, inventory, tickets)
-│   ├── sentiment.ts                 # Deterministic sentiment, 12-language & complexity evaluator
+│   ├── sentiment.ts                 # Deterministic sentiment, global language (`franc-min`) & 3-repeat ID gate
+│   ├── summaryService.ts            # Post-call summary (`POST /api/session/:id/summary`) & subtitles (`POST /api/translate`)
 │   ├── tools.ts                     # Gemini FunctionDeclarations & SQLite execution bridge
 │   ├── types.ts                     # Shared backend TypeScript contracts
-│   └── voiceSession.ts              # Gemini Live API audio, affective dialog, pre-response cutoff & hand-off buffer
+│   └── voiceSession.ts              # Gemini Live API audio, sessionResumption reconnect, pre-response cutoff & hand-off buffer
 ├── src/
-│   ├── App.tsx                      # Top bar, Live-first text turns, WS lifecycle, Demo HUD & navigation
+│   ├── App.tsx                      # Top bar, Live-first text turns, WS lifecycle, summaries, subtitles & Demo HUD
 │   ├── index.css                    # ShiftDesk Holo theme variables, Noto Sans script fonts & glass utilities
 │   ├── metrics.ts                   # Structured benchmark summary for MetricsView
 │   ├── types.ts                     # Frontend TypeScript contracts
 │   ├── components/
 │   │   ├── ArchitectureView.tsx     # Interactive two-agent & Cloud Run architecture view
 │   │   ├── GroundingDbView.tsx      # Searchable SQLite explorer (bookings, inventory, tickets)
-│   │   ├── HandoffTraceView.tsx     # Sentiment timeline & SQLite tool provenance log
+│   │   ├── HandoffTraceView.tsx     # Sentiment timeline, SQLite tool provenance & expandable Gemini inspector
 │   │   ├── HoloBackground.tsx       # Starfield canvas, perspective grid floor & volumetric fog
-│   │   ├── HoloOrb.tsx              # Three.js 4,000-point holographic voice orb & native language label
-│   │   ├── LiveConsole.tsx          # HoloOrb hero, captions, Multilingual/quick scenario cards & SentimentGauge
-│   │   ├── MetricsView.tsx          # Evaluation metrics & holdout honesty cards
+│   │   ├── HoloOrb.tsx              # Three.js 4,000-point holographic voice orb & orbiting native language chips
+│   │   ├── LiveConsole.tsx          # HoloOrb hero, captions/subtitles, Specialist spotlight, Judge tour & Call summary card
+│   │   ├── MetricsView.tsx          # Real-session Business Impact panel & benchmark cards
 │   │   ├── SentimentGauge.tsx       # Semicircle sentiment gauge (-1.00..+1.00) with -0.50 gate
 │   │   └── SpatialPanel.tsx         # Holographic glass container component
 │   └── lib/
 │       ├── audioClient.ts           # AudioWorklet 16kHz PCM capture + 24kHz gapless playback + barge-in
-│       ├── demoScript.ts            # Deterministic 60-second scripted Demo sequence (BK-1001 / TK-2023)
-│       └── languages.ts             # Native labels & metadata for 12 supported caller languages
+│       ├── demoScript.ts            # Deterministic 60-second scripted Demo sequence (BK-1001 / TK-2023 / Telugu)
+│       ├── languages.ts             # Native labels & metadata for global + 11 Indian languages + Orbit labels
+│       └── pricing.ts               # INR cost estimate config & live-session Business Impact aggregator
 ├── tests/
 │   ├── fixtures/scenarios.json      # 31 synthetic scenarios (28 baseline + 3 holdout)
 │   ├── cassetteRunner.ts            # Deterministic replay + context-awareness grader

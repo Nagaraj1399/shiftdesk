@@ -1,5 +1,5 @@
-import React from "react";
-import { ArrowRight, Database, ShieldAlert, Ticket } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowRight, ChevronDown, ChevronRight, Cpu, Database, ShieldAlert, Ticket } from "lucide-react";
 import type { ConversationContextSnapshot } from "../types";
 import { SpatialPanel } from "./SpatialPanel";
 
@@ -20,6 +20,12 @@ export const HandoffTraceView: React.FC<HandoffTraceViewProps> = ({
   context,
   onGoToConsole,
 }) => {
+  const [expandedGeminiIds, setExpandedGeminiIds] = useState<Record<string, boolean>>({});
+
+  const toggleGeminiInspector = (turnId: string) => {
+    setExpandedGeminiIds((prev) => ({ ...prev, [turnId]: !prev[turnId] }));
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -27,11 +33,11 @@ export const HandoffTraceView: React.FC<HandoffTraceViewProps> = ({
           A2A Trace Log
         </div>
         <h1 className="text-xl font-semibold mt-1" style={{ color: "var(--text)" }}>
-          Handoff Trace &amp; Tool Provenance
+          Handoff Trace &amp; Gemini Call Inspector
         </h1>
         <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
           Vertical neon timeline shifting from <span style={{ color: "var(--cyan)" }}>FrontAgent</span> to{" "}
-          <span style={{ color: "var(--coral)" }}>Specialist</span> at the deterministic hand-off gate.
+          <span style={{ color: "var(--coral)" }}>Specialist</span> at the deterministic hand-off gate, with per-turn Gemini telemetry.
         </p>
       </div>
 
@@ -41,7 +47,7 @@ export const HandoffTraceView: React.FC<HandoffTraceViewProps> = ({
             No turns recorded in this session yet
           </p>
           <p className="text-sm max-w-md mx-auto" style={{ color: "var(--muted)" }}>
-            Run a routine lookup or escalation scenario in Live Desk to inspect the vertical neon timeline and SQLite provenance here.
+            Run a routine lookup or escalation scenario in Live Desk to inspect the vertical neon timeline, Gemini call metadata, and SQLite provenance here.
           </p>
           <button
             type="button"
@@ -91,12 +97,19 @@ export const HandoffTraceView: React.FC<HandoffTraceViewProps> = ({
                 const isEscalationAgent = turn.speaker === "agent" && turn.agentRole === "escalation";
                 const showEscalationMarker =
                   isEscalationAgent && (!prevTurn || prevTurn.agentRole !== "escalation") && idx > 0;
+                const isExpanded = Boolean(expandedGeminiIds[turn.id]);
 
                 const barColor = isCaller
                   ? "var(--muted)"
                   : isEscalationAgent
                     ? "var(--coral)"
                     : "var(--cyan)";
+
+                const agentLabel = isCaller
+                  ? "caller"
+                  : isEscalationAgent
+                    ? "escalation (EscalationAgent)"
+                    : "front (FrontAgent)";
 
                 return (
                   <React.Fragment key={turn.id}>
@@ -154,38 +167,126 @@ export const HandoffTraceView: React.FC<HandoffTraceViewProps> = ({
                       />
 
                       <div className="flex-1 min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span
-                            className="font-hud text-[10px] font-semibold"
-                            style={{ color: isCaller ? "var(--text)" : barColor }}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className="font-hud text-[10px] font-semibold"
+                              style={{ color: isCaller ? "var(--text)" : barColor }}
+                            >
+                              {isCaller
+                                ? "CALLER"
+                                : isEscalationAgent
+                                  ? "SPECIALIST"
+                                  : "FRONTAGENT"}
+                            </span>
+                            <span style={{ color: "var(--faint)" }} aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-mono tabular-nums" style={{ color: "var(--muted)" }}>
+                              {formatTime(turn.ts)}
+                            </span>
+                            {turn.latencyMs !== undefined && (
+                              <>
+                                <span style={{ color: "var(--faint)" }} aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="font-mono tabular-nums" style={{ color: "var(--lime)" }}>
+                                  {turn.latencyMs} ms
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* A2: Expandable Gemini Call Inspector toggle on every turn */}
+                          <button
+                            type="button"
+                            onClick={() => toggleGeminiInspector(turn.id)}
+                            aria-expanded={isExpanded}
+                            aria-controls={`gemini-inspector-${turn.id}`}
+                            className="holo-focus inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-mono text-[11px] cursor-pointer transition-colors"
+                            style={{
+                              background: isExpanded
+                                ? "rgba(var(--accent-rgb), 0.16)"
+                                : "rgba(12, 16, 36, 0.72)",
+                              border: isExpanded
+                                ? "1px solid rgba(var(--accent-rgb), 0.45)"
+                                : "1px solid rgba(120, 200, 255, 0.22)",
+                              color: isExpanded ? "var(--accent)" : "var(--muted)",
+                            }}
                           >
-                            {isCaller
-                              ? "CALLER"
-                              : isEscalationAgent
-                                ? "SPECIALIST"
-                                : "FRONTAGENT"}
-                          </span>
-                          <span style={{ color: "var(--faint)" }} aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="font-mono tabular-nums" style={{ color: "var(--muted)" }}>
-                            {formatTime(turn.ts)}
-                          </span>
-                          {turn.latencyMs !== undefined && (
-                            <>
-                              <span style={{ color: "var(--faint)" }} aria-hidden="true">
-                                ·
-                              </span>
-                              <span className="font-mono tabular-nums" style={{ color: "var(--lime)" }}>
-                                {turn.latencyMs} ms
-                              </span>
-                            </>
-                          )}
+                            <Cpu className="h-3 w-3" />
+                            <span>Gemini</span>
+                            {isExpanded ? (
+                              <ChevronDown className="h-3 w-3" />
+                            ) : (
+                              <ChevronRight className="h-3 w-3" />
+                            )}
+                          </button>
                         </div>
 
                         <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: "var(--text)" }}>
                           {turn.text}
                         </p>
+
+                        {/* A2: Expandable Gemini Call Inspector Details */}
+                        {isExpanded && (
+                          <div
+                            id={`gemini-inspector-${turn.id}`}
+                            className="rounded-[12px] p-3.5 font-mono text-[11px] space-y-2"
+                            style={{
+                              background: "rgba(5, 6, 15, 0.84)",
+                              border: "1px solid rgba(124, 77, 255, 0.4)",
+                              boxShadow: "0 0 18px rgba(124, 77, 255, 0.14)",
+                            }}
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div>
+                                <span style={{ color: "var(--faint)" }}>model: </span>
+                                <span style={{ color: "var(--cyan)" }}>
+                                  {turn.model ?? (isCaller ? "inputAudioTranscription" : "gemini-live/text")}
+                                </span>
+                              </div>
+                              <div>
+                                <span style={{ color: "var(--faint)" }}>agent: </span>
+                                <span style={{ color: "var(--text)" }}>{agentLabel}</span>
+                              </div>
+                              <div>
+                                <span style={{ color: "var(--faint)" }}>latencyMs (TTFA): </span>
+                                <span style={{ color: "var(--lime)" }}>
+                                  {turn.latencyMs !== undefined ? `${turn.latencyMs} ms` : "—"}
+                                </span>
+                              </div>
+                              <div>
+                                <span style={{ color: "var(--faint)" }}>usage_metadata: </span>
+                                <span style={{ color: "var(--text)" }}>
+                                  in {turn.inputTokens ?? "—"} · out {turn.outputTokens ?? "—"}
+                                  {turn.totalTokens !== undefined ? ` · total ${turn.totalTokens}` : ""}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="pt-1.5 border-t" style={{ borderColor: "rgba(120, 200, 255, 0.14)" }}>
+                              <div style={{ color: "var(--faint)" }}>
+                                toolCalls ({turn.toolCalls?.length ?? 0}):
+                              </div>
+                              {turn.toolCalls && turn.toolCalls.length > 0 ? (
+                                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap" style={{ color: "var(--muted)" }}>
+                                  {JSON.stringify(
+                                    turn.toolCalls.map((tc) => ({
+                                      name: tc.name,
+                                      args: tc.args,
+                                      result: tc.result,
+                                    })),
+                                    null,
+                                    2
+                                  )}
+                                </pre>
+                              ) : (
+                                <span style={{ color: "var(--muted)" }}>[]</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
 
                         {turn.toolCalls && turn.toolCalls.length > 0 && (
                           <div className="space-y-2 pt-1">

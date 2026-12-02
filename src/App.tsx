@@ -4,7 +4,13 @@ import { HoloBackground } from "./components/HoloBackground";
 import { LiveConsole } from "./components/LiveConsole";
 import { VoiceAudioEngine } from "./lib/audioClient";
 import { DEMO_BEATS, DEMO_DURATION_MS, evaluateDemoFrame } from "./lib/demoScript";
-import type { ConversationContextSnapshot, GroundingData } from "./types";
+import { buildLiveSessionMetric } from "./lib/pricing";
+import type {
+  CallSummary,
+  ConversationContextSnapshot,
+  GroundingData,
+  SessionCallMetric,
+} from "./types";
 
 const GroundingDbView = lazy(() =>
   import("./components/GroundingDbView").then((m) => ({ default: m.GroundingDbView }))
@@ -71,6 +77,11 @@ export default function App() {
   const [context, setContext] = useState<ConversationContextSnapshot>(() =>
     createEmptyContext(sessionId)
   );
+  const contextRef = useRef<ConversationContextSnapshot>(context);
+  useEffect(() => {
+    contextRef.current = context;
+  }, [context]);
+
   const [liveModelName, setLiveModelName] = useState<string>("gemini-3.8-live");
   const [aiConfigured, setAiConfigured] = useState<boolean>(true);
   const [aiMode, setAiMode] = useState<"api-key" | "vertex">("api-key");
@@ -79,6 +90,7 @@ export default function App() {
   const [voiceStatus, setVoiceStatus] = useState<"idle" | "connecting" | "connected" | "error">(
     "idle"
   );
+  const [wsReconnecting, setWsReconnecting] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [micPermissionDenied, setMicPermissionDenied] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
@@ -95,6 +107,18 @@ export default function App() {
   const [textError, setTextError] = useState<string | null>(null);
   const [textErrorRetryable, setTextErrorRetryable] = useState(false);
   const [lastFailedTurnText, setLastFailedTurnText] = useState<string | null>(null);
+
+  // A4: Async cached English subtitles under non-English captions
+  const [showSubtitles, setShowSubtitles] = useState(true);
+  const [subtitleMap, setSubtitleMap] = useState<Record<string, string>>({});
+  const [subtitlePendingIds, setSubtitlePendingIds] = useState<Record<string, boolean>>({});
+  const subtitleRequestedRef = useRef<Set<string>>(new Set());
+
+  // A3 & C1: Post-call summary & accumulated session impact metrics
+  const [callSummary, setCallSummary] = useState<CallSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [sessionHistory, setSessionHistory] = useState<SessionCallMetric[]>([]);
 
   // Grounding DB state
   const [groundingData, setGroundingData] = useState<GroundingData | null>(null);
@@ -134,6 +158,101 @@ export default function App() {
       setHandingOff(false);
     }, 1400);
   }, []);
+
+  const archiveSessionMetric = useCallback((snapshot: ConversationContextSnapshot) => {
+    const metric = buildLiveSessionMetric(snapshot);
+    if (!metric) return;
+    setSessionHistory((prev) => {
+      const idx = prev.findIndex((m) => m.sessionId === metric.sessionId);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = metric;
+        return next;
+      }
+      return [...prev, metric];
+    });
+  }, []);
+
+  const requestCallSummary = useCallback(
+    async (targetSessionId: string, snapshot: ConversationContextSnapshot) => {
+      if (snapshot.turns.length === 0) return;
+      archiveSessionMetric(snapshot);
+      setSummaryLoading(true);
+      setSummaryError(null);
+      setCallSummary(null);
+      try {
+        const resp = await fetch(`/api/session/${encodeURIComponent(targetSessionId)}/summary`, {
+          method: "POST",
+        });
+        const payload = (await resp.json()) as CallSummary & { error?: string };
+        if (!resp.ok) {
+          setSummaryError(payload.error ?? "Unable to generate call summary right now.");
+          return;
+        }
+        setCallSummary(payload);
+      } catch {
+        setSummaryError("Unable to reach server to generate call summary.");
+      } finally {
+        setSummaryLoading(false);
+      }
+    },
+    [archiveSessionMetric]
+  );
+
+  // A4: Async non-blocking English subtitle translation & caching
+  useEffect(() => {
+    if (!showSubtitles || demoActive) return;
+    const lastAgentTurn = [...context.turns].reverse().find((t) => t.speaker === "agent");
+    if (!lastAgentTurn) return;
+    const text = lastAgentTurn.text.trim();
+    if (!text) return;
+    const isNonEnglish =
+      (context.detectedLanguage &&
+        context.detectedLanguage !== "en" &&
+        context.detectedLanguage !== "auto") ||
+      /[^\x00-\x7F]/.test(text);
+    if (!isNonEnglish) return;
+    if (subtitleMap[lastAgentTurn.id] || subtitleRequestedRef.current.has(lastAgentTurn.id)) {
+      return;
+    }
+
+    subtitleRequestedRef.current.add(lastAgentTurn.id);
+    setSubtitlePendingIds((prev) => ({ ...prev, [lastAgentTurn.id]: true }));
+
+    let cancelled = false;
+    void fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        sourceLanguage: context.detectedLanguage,
+      }),
+    })
+      .then(async (resp) => {
+        if (!resp.ok) return null;
+        const data = (await resp.json()) as { translation?: string };
+        return data.translation?.trim() || null;
+      })
+      .then((translation) => {
+        if (cancelled || !translation) return;
+        setSubtitleMap((prev) => ({ ...prev, [lastAgentTurn.id]: translation }));
+      })
+      .catch(() => {
+        // Silently ignore non-blocking subtitle errors
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setSubtitlePendingIds((prev) => {
+          const next = { ...prev };
+          delete next[lastAgentTurn.id];
+          return next;
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [context.turns, context.detectedLanguage, showSubtitles, demoActive, subtitleMap]);
 
   const fetchHealth = useCallback(async () => {
     try {
@@ -199,6 +318,7 @@ export default function App() {
       window.clearTimeout(agentPulseTimerRef.current);
       agentPulseTimerRef.current = null;
     }
+    setWsReconnecting(false);
     setVoiceStatus("idle");
     setSendingTurn(false);
     setMicLevel(0);
@@ -309,14 +429,28 @@ export default function App() {
               detectedLanguage?: string;
               error?: string;
               message?: string;
+              retryable?: boolean;
               didEscalateThisTurn?: boolean;
               context?: ConversationContextSnapshot;
             };
 
             if (msg.type === "ready") {
+              setWsReconnecting(false);
               setVoiceStatus("connected");
               if (msg.context) setContext(msg.context);
               settle(true);
+              return;
+            }
+
+            if (msg.type === "reconnecting") {
+              setWsReconnecting(true);
+              return;
+            }
+
+            if (msg.type === "reconnected") {
+              setWsReconnecting(false);
+              setVoiceStatus("connected");
+              if (msg.context) setContext(msg.context);
               return;
             }
 
@@ -387,23 +521,27 @@ export default function App() {
 
                 intentionalCloseRef.current = true;
                 clearTurnTimer();
+                setWsReconnecting(false);
                 setSendingTurn(false);
                 engine.stop();
                 if (audioRef.current === engine) audioRef.current = null;
                 if (voiceModeRef.current === "text") {
                   voiceModeRef.current = "idle";
                   setVoiceStatus("idle");
+                  const isRetryable = msg.retryable ?? true;
                   setTextError(
-                    msg.message ?? "Live voice session disconnected. Please try again."
+                    msg.message ?? "Unable to process your request right now. Please try again."
                   );
-                  setTextErrorRetryable(true);
-                  if (pendingTurnTextRef.current) {
+                  setTextErrorRetryable(isRetryable);
+                  if (isRetryable && pendingTurnTextRef.current) {
                     setLastFailedTurnText(pendingTurnTextRef.current);
                   }
                 } else {
                   voiceModeRef.current = "idle";
                   setVoiceStatus("error");
-                  setVoiceError(msg.message ?? "Live voice session disconnected.");
+                  setVoiceError(
+                    msg.message ?? "Unable to process your request right now. Please try again."
+                  );
                 }
                 return;
               }
@@ -438,6 +576,7 @@ export default function App() {
           }
           if (!intentionalCloseRef.current) {
             clearTurnTimer();
+            setWsReconnecting(false);
             setSendingTurn(false);
             engine.stop();
             if (audioRef.current === engine) audioRef.current = null;
@@ -468,6 +607,7 @@ export default function App() {
           }
           if (!intentionalCloseRef.current) {
             clearTurnTimer();
+            setWsReconnecting(false);
             setSendingTurn(false);
             engine.stop();
             if (audioRef.current === engine) audioRef.current = null;
@@ -493,13 +633,16 @@ export default function App() {
   );
 
   const startVoice = useCallback(async () => {
+    setCallSummary(null);
+    setSummaryError(null);
     await openLiveSocket(true);
   }, [openLiveSocket]);
 
   const sendRestTurnFallback = useCallback(
     async (text: string) => {
       const controller = new AbortController();
-      const abortTimer = window.setTimeout(() => controller.abort(), 45_000);
+      // B1: 60,000 ms client turn cap matching backend 30s attempt + 60s total cap
+      const abortTimer = window.setTimeout(() => controller.abort(), 60_000);
       try {
         const resp = await fetch(`/api/session/${encodeURIComponent(sessionId)}/turn`, {
           method: "POST",
@@ -557,6 +700,8 @@ export default function App() {
       setTextError(null);
       setTextErrorRetryable(false);
       setLastFailedTurnText(null);
+      setCallSummary(null);
+      setSummaryError(null);
       clearTurnTimer();
       pendingTurnTextRef.current = text;
       setSendingTurn(true);
@@ -567,7 +712,7 @@ export default function App() {
         setTextError("The AI model is busy right now. Please try again in a few seconds.");
         setTextErrorRetryable(true);
         setLastFailedTurnText(text);
-      }, 45_000);
+      }, 60_000);
 
       // Prefer Live WebSocket session (audio + captions) when open or connectable
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -684,6 +829,10 @@ export default function App() {
   );
 
   const handleNewSession = useCallback(async () => {
+    const endingSnapshot = contextRef.current;
+    const endingSessionId = endingSnapshot.sessionId;
+    const hadTurns = endingSnapshot.turns.length > 0 && !demoActive;
+
     setDemoActive(false);
     stopVoice();
     setTextError(null);
@@ -693,6 +842,14 @@ export default function App() {
     setMicPermissionDenied(false);
     setHandingOff(false);
     setDidEscalateThisTurn(false);
+
+    if (hadTurns) {
+      void requestCallSummary(endingSessionId, endingSnapshot);
+    } else {
+      setCallSummary(null);
+      setSummaryError(null);
+    }
+
     const nextId = createInitialSessionId();
     setSessionId(nextId);
     setContext(createEmptyContext(nextId));
@@ -703,7 +860,7 @@ export default function App() {
     } catch {
       // client state is already reset
     }
-  }, [stopVoice]);
+  }, [demoActive, requestCallSummary, stopVoice]);
 
   const navItems: Array<{ id: NavView; label: string }> = [
     { id: "console", label: "Live Desk" },
@@ -752,7 +909,7 @@ export default function App() {
           borderColor: "rgba(120, 200, 255, 0.16)",
         }}
       >
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 py-3.5 flex items-center justify-between gap-2 sm:gap-8">
           {/* Logo Mark + Exact Wordmark "ShiftDesk AI" + HOLO HUD Tag */}
           <a
             href="#console"
@@ -760,7 +917,7 @@ export default function App() {
               e.preventDefault();
               setActiveView("console");
             }}
-            className="holo-focus inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 rounded-full pr-1"
+            className="holo-focus inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0 rounded-full pr-1"
           >
             <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
               <defs>
@@ -781,7 +938,7 @@ export default function App() {
               <circle cx="13" cy="13" r="4.5" fill="var(--accent)" />
             </svg>
             <span
-              className="text-lg font-bold tracking-tight"
+              className="text-base sm:text-lg font-bold tracking-tight"
               style={{ color: "var(--text)" }}
             >
               ShiftDesk AI
@@ -837,7 +994,7 @@ export default function App() {
           </nav>
 
           {/* Right Controls: Gemini Live Pill + New Call */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <span
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs whitespace-nowrap"
               style={{
@@ -858,7 +1015,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleNewSession()}
-              className="holo-focus px-4 py-2 text-xs font-semibold text-white rounded-full transition-transform hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              className="holo-focus px-3.5 sm:px-4 py-2 text-xs font-semibold text-white rounded-full transition-transform hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
               style={{
                 background:
                   "linear-gradient(120deg, var(--cyan) 0%, var(--violet) 55%, var(--magenta) 100%)",
@@ -872,7 +1029,7 @@ export default function App() {
 
         {/* Mobile Navigation Row */}
         <div
-          className="flex md:hidden border-t px-4 py-2 gap-2 overflow-x-auto text-xs font-medium"
+          className="flex md:hidden border-t px-3.5 py-2 gap-1.5 overflow-x-auto text-xs font-medium"
           style={{ borderColor: "rgba(120, 200, 255, 0.14)" }}
         >
           {navItems.map((item) => {
@@ -906,7 +1063,7 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-6">
         {activeView === "console" && (
           <LiveConsole
             context={activeContext}
@@ -914,6 +1071,7 @@ export default function App() {
             aiMode={aiMode}
             demoActive={demoActive}
             voiceStatus={activeVoiceStatus}
+            wsReconnecting={demoFrame ? false : wsReconnecting}
             voiceError={demoFrame ? null : voiceError}
             micPermissionDenied={demoFrame ? false : micPermissionDenied}
             micLevel={activeMicLevel}
@@ -926,6 +1084,19 @@ export default function App() {
             didEscalateThisTurn={activeDidEscalateThisTurn}
             pendingToolCalls={demoFrame?.pendingToolCalls}
             demoSpeaking={demoFrame?.demoSpeaking ?? false}
+            demoSubtitle={demoFrame?.demoSubtitle}
+            showSubtitles={showSubtitles}
+            onToggleSubtitles={() => setShowSubtitles((prev) => !prev)}
+            subtitleMap={subtitleMap}
+            subtitlePendingIds={subtitlePendingIds}
+            callSummary={demoFrame ? (demoFrame.demoCallSummary ?? null) : callSummary}
+            summaryLoading={demoFrame ? false : summaryLoading}
+            summaryError={demoFrame ? null : summaryError}
+            onDismissSummary={() => {
+              setCallSummary(null);
+              setSummaryError(null);
+            }}
+            sessionHistory={sessionHistory}
             textError={demoFrame ? null : textError}
             textErrorRetryable={demoFrame ? false : textErrorRetryable}
             onStartVoice={() => {
@@ -936,7 +1107,12 @@ export default function App() {
               if (demoActive) {
                 setDemoActive(false);
               } else {
+                const snapshot = contextRef.current;
+                const activeSession = snapshot.sessionId;
                 stopVoice();
+                if (snapshot.turns.length > 0) {
+                  void requestCallSummary(activeSession, snapshot);
+                }
               }
             }}
             onDismissMicDenied={() => setMicPermissionDenied(false)}
@@ -972,7 +1148,9 @@ export default function App() {
               />
             )}
 
-            {activeView === "metrics" && <MetricsView context={activeContext} />}
+            {activeView === "metrics" && (
+              <MetricsView context={activeContext} sessionHistory={sessionHistory} />
+            )}
 
             {activeView === "architecture" && <ArchitectureView liveModel={liveModelName} />}
           </Suspense>
@@ -984,7 +1162,7 @@ export default function App() {
         <aside
           data-testid="demo-controller"
           aria-label="Demo playback controls"
-          className="fixed bottom-4 right-4 z-40 holo-glass px-3.5 py-2.5 flex flex-wrap items-center gap-3"
+          className="fixed bottom-4 right-4 z-40 holo-glass px-3.5 py-2.5 flex flex-wrap items-center gap-3 max-w-[calc(100vw-2rem)]"
           style={{
             borderColor: "rgba(var(--accent-rgb), 0.45)",
             boxShadow: "0 12px 40px rgba(0,0,0,0.65), 0 0 24px rgba(var(--accent-rgb), 0.22)",
@@ -1083,7 +1261,7 @@ export default function App() {
         </aside>
       )}
 
-      {/* Quiet Footer */}
+      {/* E2: Exact Hackathon Footer */}
       <footer
         className="relative z-10 border-t"
         style={{
@@ -1095,7 +1273,7 @@ export default function App() {
           className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs"
           style={{ color: "var(--faint)" }}
         >
-          <span>ShiftDesk AI · Team Ctrl Alt Elite</span>
+          <span>Built for #BuildwithGemini · Team Ctrl Alt Elite</span>
           <span>MIT License · Synthetic Grounding Fixtures</span>
         </div>
       </footer>
